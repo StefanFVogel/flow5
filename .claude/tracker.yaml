@@ -1,0 +1,16 @@
+# Issue Tracker Configuration (dev-standards /ticket skill)
+# Template: standards/skills/ticket/assets/tracker.yaml.template
+#
+# flow5 uses ONLY GitHub Issues of this repository for tasks and bugs.
+# No token in this file -- auth via GITHUB_TOKEN env var (or gh CLI login).
+
+tracker: github
+
+github:
+  owner: StefanFVogel
+  repo: flow5
+
+status_dashboard:
+  project_keys: ["StefanFVogel/flow5"]
+  me_username: "StefanFVogel"
+  branch_id_pattern: "feature/(\\d+)-"
