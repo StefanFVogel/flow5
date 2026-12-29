@@ -45,11 +45,8 @@ class PlaneOpp;
  */
 namespace stability
 {
-    /** upper bound on the number of time steps of a single response, to limit the memory use */
-    constexpr int MAXTIMESTEPS = 1000000;
-
-    /** the value at which a response is considered divergent and the integration stops */
-    constexpr double DIVERGENCELIMIT = 1.e10;
+    const int MAXTIMESTEPS = 1000000;      /**< upper bound on the number of time steps of a single response, to limit the memory use */
+    const double DIVERGENCELIMIT = 1.e10;  /**< the value at which a response is considered divergent and the integration stops */
 
     /**
      * Time history of the input of one AVL-type control, defined by points (t, value).
@@ -57,21 +54,25 @@ namespace stability
      * point, from the last point onwards and for negative times.
      * The time values must be in increasing order.
      */
-    struct ControlHistory
+    struct FL5LIB_EXPORT ControlHistory
     {
-        std::vector<double> m_Time;
-        std::vector<double> m_Value;
+        std::vector<double> m_Time;   /**< the times of the points, in s */
+        std::vector<double> m_Value;  /**< the control values at the points */
 
-        FL5LIB_EXPORT double value(double time) const;
+        double value(double time) const;
     };
 
     /** Sampled time response: m_Time[i] is the time of the state m_State[i]. */
     struct TimeResponse
     {
-        std::vector<double> m_Time;
-        std::vector<std::array<double, 4>> m_State;
+        std::vector<double> m_Time;                   /**< the sample times, in s */
+        std::vector<std::array<double, 4>> m_State;   /**< the state vectors at the sample times */
 
-        void clear() {m_Time.clear(); m_State.clear();}
+        void clear()
+        {
+            m_Time.clear();
+            m_State.clear();
+        }
         int size() const {return int(m_Time.size());}
     };
 
@@ -84,8 +85,8 @@ namespace stability
      * @param iAVLCtrl the index of the AVL-type control of the polar
      * @return false if the operating point is not of type 7, the control index or the input are invalid
      */
-    FL5LIB_EXPORT bool forcedResponse(PlaneOpp const &pOpp, bool bLongitudinal, int iAVLCtrl, ControlHistory const &ctrl,
-                                      double dt, int nSteps, TimeResponse &response);
+    FL5LIB_EXPORT bool forcedResponse(PlaneOpp const &pOpp, bool bLongitudinal, int iAVLCtrl,
+                                      ControlHistory const &ctrl, double dt, int nSteps, TimeResponse &response);
 
     /**
      * Response to an initial perturbation of the state, without control input.
@@ -94,8 +95,9 @@ namespace stability
      * @param y0 the initial state
      * @return false if the operating point is not of type 7, the input is invalid or the modal matrix is singular
      */
-    FL5LIB_EXPORT bool initialConditionResponse(PlaneOpp const &pOpp, bool bLongitudinal, std::array<double, 4> const &y0,
-                                                double dt, int nSteps, TimeResponse &response);
+    FL5LIB_EXPORT bool initialConditionResponse(PlaneOpp const &pOpp, bool bLongitudinal,
+                                                std::array<double, 4> const &y0, double dt, int nSteps,
+                                                TimeResponse &response);
 
     /**
      * Response to an initial perturbation equal to the eigenvector of one mode.

@@ -76,6 +76,7 @@ tools/headless/run.sh tools/headless/run_examples.sh FlyingWingFlaps   # Exit 0 
 - **Modenanimation**: Die GUI hat Betrag und Phase des Eigenvektors in `setMode` zwischengespeichert. Jetzt liest `modePosition` sie bei jedem Aufruf aus dem aktuellen Rechenpunkt. Unterschied nur, wenn der Rechenpunkt wechselte, ohne dass `setMode` lief (vorher veralteter Eigenvektor).
 - **Modalantwort**: Längs/seitlich folgt jetzt aus dem Modenindex (0…3 längs, 4…7 seitlich) statt aus dem Richtungsknopf. Die GUI hält beide konsistent (`stabtimectrls.cpp`, `m_iCurrentMode += 4` bei seitlich).
 - **Ungültiger Control-Index**: vorher Ausnahme aus `std::vector::at`, jetzt keine Kurve.
+- **Negative Gesamtzeit oder negatives Δt** (die Eingabefelder haben kein Minimum, `stabtimectrls.cpp:497-499`): vorher nur der Startpunkt (Gesamtzeit < 0) bzw. eine rückwärts in der Zeit gerechnete Kurve (beide < 0), jetzt keine Kurve.
 
 ## Bekannte Eigenheit (nicht geändert)
 
