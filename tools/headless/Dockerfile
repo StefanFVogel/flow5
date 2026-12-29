@@ -12,5 +12,6 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         openblas-devel lapack-devel \
         opencascade-devel \
         gmsh-devel \
+        python3-devel python3-pip \
     && dnf clean all
 # Deliberately no DISPLAY and no QT_QPA_PLATFORM: the core must not need one.
