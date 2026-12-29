@@ -24,7 +24,8 @@ find_library(FLOW5_IO_LIB flow5-io-lib PATHS "${FLOW5_PREFIX}/lib" NO_DEFAULT_PA
 find_library(GMSH_LIB gmsh HINTS "${FLOW5_PREFIX}/lib" REQUIRED)
 find_path(OCCT_INCLUDE_DIR TopoDS_Shape.hxx PATH_SUFFIXES opencascade REQUIRED)
 
-nanobind_add_module(_core STABLE_ABI NB_STATIC src/bindings/core.cpp src/bindings/plane.cpp)
+nanobind_add_module(_core STABLE_ABI NB_STATIC src/bindings/core.cpp src/bindings/plane.cpp
+                    src/bindings/geometry.cpp)
 target_include_directories(_core PRIVATE "${FLOW5_PREFIX}/include/flow5" "${FLOW5_PREFIX}/include/XFoil"
                                          "${OCCT_INCLUDE_DIR}")
 target_link_libraries(_core PRIVATE "${FLOW5_CORE_LIB}" "${FLOW5_XFOIL_LIB}" "${FLOW5_IO_LIB}" "${GMSH_LIB}")

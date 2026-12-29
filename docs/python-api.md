@@ -2,7 +2,7 @@
 
 Teil von Epic #1, baut auf #4 (`flow5._core`, PRs #13/#15), #3 (`docs/flaps.md`, Referenzfall `FlyingWingFlaps`) und #8 (`docs/time-response.md`) auf.
 
-**Status: Entwurf, Entscheidungen E1–E7 offen** (Abschnitt „Offene Entscheidungen“). Nichts davon ist umgesetzt.
+**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie). Abweichung von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse).
 
 ## Ziele und Rahmen
 
@@ -41,10 +41,10 @@ Grundsatz: **Alles, was der Kern kann, geht durch `_core`; alles, was der Kern n
 import flow5 as f5
 
 # --- Profile -----------------------------------------------------------
-root  = f5.Foil.naca(10, panels=200, name="NACA 0010").repanel(150, 0.7)
-elev  = f5.Foil.naca(10, panels=200, name="NACA 0010 elevon").repanel(150, 0.7)
+root  = f5.Foil.naca(10, panels=200, name="NACA 0010"); root.repanel(150, 0.7)
+elev  = f5.Foil.naca(10, panels=200, name="NACA 0010 elevon"); elev.repanel(150, 0.7)
 elev.set_te_flap(x_hinge=0.75)                     # Scharnier am Profil (keine XML-Erweiterung)
-mid   = f5.Foil.interpolate(root, elev, 0.5, name="mix")
+mid   = f5.Foil.interpolate(root, elev, 0.5, name="mix")   # ohne Scharniere
 
 # --- Geometrie (E1: deklarativ) ---------------------------------------
 wing = f5.WingSpec(name="Main wing", sections=[
@@ -52,7 +52,7 @@ wing = f5.WingSpec(name="Main wing", sections=[
     f5.Section(y=0.40, chord=0.24, offset=0.18, twist=-1.0, foil=elev, nx=12, ny=13),
     f5.Section(y=1.00, chord=0.15, offset=0.45, twist=-4.0, foil=elev),
 ], structural_mass=0.40)
-plane = f5.Plane.build("Flying wing", wings=[wing],
+plane = f5.build_plane("Flying wing", wings=[wing],
                        point_masses=[f5.PointMass(0.45, (0.21, 0, 0), "Payload")])
 plane.flaps            # [Flap(wing=0, index=0, name="Main wing_flap_1", side="left"), …]
 
@@ -89,7 +89,7 @@ resp.time, resp.u, resp.w, resp.q, resp.theta              # SI / rad
 - Der Kern rechnet **ein AVL-Control pro Lauf** (Entscheidung zu #8). Mehrere Controls gleichzeitig: Das System dy/dt = A·y + B·u ist linear und RK4 ist eine lineare Abbildung in (y, u) → die **Summe der Einzelantworten ist (bis auf Rundung) gleich der Antwort auf alle Eingaben zugleich**. Umsetzung nur nach Rückfrage (E6).
 - Der Ergebnispunkt muss für die Zeitantwort im Speicher bleiben (heute werden `PlaneOpp`s nach `run_plane` gelöscht) → neues Handle `StabilityPoint` (Polar + Steuerwert), Freigabe mit der Polare bzw. `reset()`.
 
-## Offene Entscheidungen
+## Entscheidungen (getroffen 2026-12-29)
 
 | | Frage | Optionen | Vorschlag |
 |---|---|---|---|

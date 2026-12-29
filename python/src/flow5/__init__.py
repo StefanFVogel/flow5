@@ -4,6 +4,7 @@ import atexit
 import logging
 
 from flow5._core import (
+    Flap,
     Foil,
     Plane,
     PlaneOpp,
@@ -15,13 +16,21 @@ from flow5._core import (
     run_plane,
     run_xfoil,
 )
+from flow5.geometry import PanelDistribution, PointMass, Section, WingSpec, WingType, build_plane
 
 __all__ = [
+    "Flap",
     "Foil",
+    "PanelDistribution",
     "Plane",
     "PlaneOpp",
     "PlanePolar",
+    "PointMass",
     "Polar",
+    "Section",
+    "WingSpec",
+    "WingType",
+    "build_plane",
     "foil_names",
     "plane_names",
     "reset",

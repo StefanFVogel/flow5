@@ -23,6 +23,23 @@ opps = flow5.run_plane(plane, wpolar, [float(a) for a in range(-3, 14)], max_thr
 wpolar.data()["CL"]          # alle Variablen des Kerns, Schlüssel = flow5-Variablennamen
 ```
 
+Geometrie ohne XML (#5, deklarativ: Beschreibung → einmal gebautes Kern-Flugzeug; Änderung = neues Flugzeug):
+
+```python
+root = flow5.Foil.naca(10, panels=200, name="NACA 0010"); root.repanel(150, 0.7)
+elevon = flow5.Foil.naca(10, panels=200, name="NACA 0010 elevon"); elevon.repanel(150, 0.7)
+elevon.set_te_flap(0.75)                                    # Scharnier am Profil
+wing = flow5.WingSpec("Main wing", structural_mass=0.40, sections=[
+    flow5.Section(y=0.00, chord=0.30, foil=root, ny=7),
+    flow5.Section(y=0.40, chord=0.24, offset=0.18, twist=-1.0, foil=elevon, ny=13),
+    flow5.Section(y=1.00, chord=0.15, offset=0.45, twist=-4.0, foil=elevon, ny=13),
+])
+plane = flow5.build_plane("Flying wing", [wing], [flow5.PointMass(0.45, (0.21, 0, 0), "Payload")])
+plane.flaps        # [<flow5.Flap 'Main wing_flap_1' (left)>, <flow5.Flap 'Main wing_flap_2' (right)>]
+```
+
+Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`. Rümpfe gibt es nur über XML (`Plane.from_xml`); ein Rumpf-Baukasten ist ein Folge-Issue (Entscheidung E7, `docs/python-api.md`).
+
 Klappen: Scharnier am Profil (`Foil.set_te_flap(0.75)`), Winkel an der Polare (`PlanePolar.set_flap_angles(wing, [links, …, rechts])`, + = Hinterkante unten, Konventionen in `docs/flaps.md`). Scharniermomente stehen in `PlaneOpp.flap_moments`.
 
 ## Bauen (Linux, Build-Variante A)
@@ -49,13 +66,13 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 - `.dat` nur im Selig-Format; Lednicer-Dateien liest der Kern-Reader falsch (Zählzeile wird als Koordinate gelesen). Im Uhrzeigersinn notierte Dateien dreht der Kern nicht um (Orientierungsprüfung in `foil::readFoilFile` läuft vor `setBaseNodes`) – Upstream-Bug, hier nicht geändert.
 - Höchstens 300 Knoten pro Profil (XFoil `IQX-2`); größere `.dat`-Dateien werden abgelehnt.
 - Höchstens 1000 Anstellwinkel pro `run_xfoil`; `step` wird wie im Kern als Betrag verwendet.
-- Flugzeuge nur aus XML (kein Python-Baukasten für Flügel/Rumpf); `PlaneTask` nur für Typ-1-Polaren, höchstens 200 verschiedene α pro Lauf. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
+- Rümpfe nur aus XML; `PlaneTask` nur für Typ-1-Polaren, höchstens 200 verschiedene α pro Lauf. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
 - Die Referenzmaße der Polare kommen unverändert aus dem XML (wie in `PlaneRun4`), sie werden nicht aus dem Flugzeug neu berechnet.
 - `PlaneRun4`s Polar-XML enthält Klappenwinkel im Format `<Flaps>`, das der Reader nicht kennt; der Lauf ist daher ohne Klappen (#9).
 
 ## Tests
 
-`tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
+`tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
 
 ```bash
 tools/headless/run.sh tools/headless/run_examples.sh XFoilRun

@@ -45,6 +45,28 @@ class Foil:
         Add a trailing-edge flap hinge (x/c, fraction of thickness). The deflection is set on the polar; a wing panel carries a flap only if the foils at both of its ends have one.
         """
 
+    def set_le_flap(self, x_hinge: float, y_hinge: float = 0.5) -> None:
+        """
+        Add a leading-edge flap hinge (x/c, fraction of thickness); used by 2D analyses only, 3D analyses ignore leading-edge flaps.
+        """
+
+    @property
+    def te_hinge(self) -> tuple[float, float] | None:
+        """Trailing-edge hinge (x/c, fraction of thickness), None without flap."""
+
+    @property
+    def le_hinge(self) -> tuple[float, float] | None:
+        """Leading-edge hinge (x/c, fraction of thickness), None without flap."""
+
+    @staticmethod
+    def interpolate(first: Foil, second: Foil, fraction: float, name: str) -> Foil:
+        """
+        Create a foil whose camber line and thickness are blended from two foils (fraction 0: first, 1: second). The result has no hinges.
+        """
+
+    def to_dat(self) -> str:
+        """Foil coordinates in Selig .dat format (name line, then x y per node)."""
+
     def properties(self, long_form: bool = False) -> str: ...
 
     def __repr__(self) -> str: ...
@@ -83,6 +105,207 @@ def run_xfoil(polar: Polar, alpha_ranges: Sequence[tuple[float, float, float]]) 
 
 def foil_names() -> list[str]:
     """Names of all foils in the database."""
+
+class SectionInput:
+    """Plain wing section record for build_plane (use flow5.Section)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def y(self) -> float: ...
+
+    @y.setter
+    def y(self, arg: float, /) -> None: ...
+
+    @property
+    def chord(self) -> float: ...
+
+    @chord.setter
+    def chord(self, arg: float, /) -> None: ...
+
+    @property
+    def offset(self) -> float: ...
+
+    @offset.setter
+    def offset(self, arg: float, /) -> None: ...
+
+    @property
+    def dihedral(self) -> float: ...
+
+    @dihedral.setter
+    def dihedral(self, arg: float, /) -> None: ...
+
+    @property
+    def twist(self) -> float: ...
+
+    @twist.setter
+    def twist(self, arg: float, /) -> None: ...
+
+    @property
+    def nx(self) -> int: ...
+
+    @nx.setter
+    def nx(self, arg: int, /) -> None: ...
+
+    @property
+    def ny(self) -> int: ...
+
+    @ny.setter
+    def ny(self, arg: int, /) -> None: ...
+
+    @property
+    def x_distribution(self) -> str: ...
+
+    @x_distribution.setter
+    def x_distribution(self, arg: str, /) -> None: ...
+
+    @property
+    def y_distribution(self) -> str: ...
+
+    @y_distribution.setter
+    def y_distribution(self, arg: str, /) -> None: ...
+
+    @property
+    def left_foil(self) -> str: ...
+
+    @left_foil.setter
+    def left_foil(self, arg: str, /) -> None: ...
+
+    @property
+    def right_foil(self) -> str: ...
+
+    @right_foil.setter
+    def right_foil(self, arg: str, /) -> None: ...
+
+class PointMassInput:
+    """Plain point mass record for build_plane (use flow5.PointMass)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def mass(self) -> float: ...
+
+    @mass.setter
+    def mass(self, arg: float, /) -> None: ...
+
+    @property
+    def position(self) -> tuple[float, float, float]: ...
+
+    @position.setter
+    def position(self, arg: tuple[float, float, float], /) -> None: ...
+
+    @property
+    def tag(self) -> str: ...
+
+    @tag.setter
+    def tag(self, arg: str, /) -> None: ...
+
+class WingInput:
+    """Plain wing record for build_plane (use flow5.WingSpec)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @name.setter
+    def name(self, arg: str, /) -> None: ...
+
+    @property
+    def type(self) -> str: ...
+
+    @type.setter
+    def type(self, arg: str, /) -> None: ...
+
+    @property
+    def position(self) -> tuple[float, float, float]: ...
+
+    @position.setter
+    def position(self, arg: tuple[float, float, float], /) -> None: ...
+
+    @property
+    def rx(self) -> float: ...
+
+    @rx.setter
+    def rx(self, arg: float, /) -> None: ...
+
+    @property
+    def ry(self) -> float: ...
+
+    @ry.setter
+    def ry(self, arg: float, /) -> None: ...
+
+    @property
+    def symmetric(self) -> bool: ...
+
+    @symmetric.setter
+    def symmetric(self, arg: bool, /) -> None: ...
+
+    @property
+    def two_sided(self) -> bool: ...
+
+    @two_sided.setter
+    def two_sided(self, arg: bool, /) -> None: ...
+
+    @property
+    def closed_inner_side(self) -> bool: ...
+
+    @closed_inner_side.setter
+    def closed_inner_side(self, arg: bool, /) -> None: ...
+
+    @property
+    def tip_strips(self) -> int: ...
+
+    @tip_strips.setter
+    def tip_strips(self, arg: int, /) -> None: ...
+
+    @property
+    def structural_mass(self) -> float: ...
+
+    @structural_mass.setter
+    def structural_mass(self, arg: float, /) -> None: ...
+
+    @property
+    def sections(self) -> list[SectionInput]: ...
+
+    @sections.setter
+    def sections(self, arg: Sequence[SectionInput], /) -> None: ...
+
+    @property
+    def point_masses(self) -> list[PointMassInput]: ...
+
+    @point_masses.setter
+    def point_masses(self, arg: Sequence[PointMassInput], /) -> None: ...
+
+class Flap:
+    """
+    Trailing-edge flap of a plane, in the core's order (per wing, left to right tip).
+    """
+
+    @property
+    def wing(self) -> int:
+        """Wing index (file or build order)."""
+
+    @property
+    def index(self) -> int:
+        """Flap index on the wing, 0 = leftmost."""
+
+    @property
+    def name(self) -> str:
+        """Core name '<wing>_flap_<n>', n counted from 1."""
+
+    @property
+    def side(self) -> str:
+        """
+        'left' or 'right' half of a two-sided wing, 'single' on a single-sided wing (e.g. a fin).
+        """
+
+    def __repr__(self) -> str: ...
+
+def build_plane(name: str, wings: Sequence[WingInput], point_masses: Sequence[PointMassInput], thick_surfaces: bool = False) -> Plane:
+    """
+    Build a plane from wing records with the core's builders and mesh it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec objects.
+    """
 
 class PlaneOpp:
     """Results of one plane operating point (SI units, angles in deg)."""
@@ -147,6 +370,14 @@ class Plane:
     @property
     def flap_counts(self) -> list[int]:
         """Number of trailing-edge flaps per wing."""
+
+    @property
+    def flaps(self) -> list[Flap]:
+        """Trailing-edge flaps in the core's order (per wing, left to right tip)."""
+
+    @property
+    def wing_names(self) -> list[str]:
+        """Wing names in build or file order."""
 
     def mesh_fuse(self, wings: Sequence[int], n_curvature: int, min_size: float, max_size: float) -> str:
         """
