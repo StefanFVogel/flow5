@@ -25,6 +25,7 @@
 #include <xfoiltask.h>
 
 #include "session.h"
+#include "stability_result.h"
 
 namespace nb = nanobind;
 using namespace flow5py;
@@ -376,5 +377,6 @@ NB_MODULE(_core, m)
     bind_geometry(m); // registers Flap, used by Plane
     bind_planes(m);
     bind_analysis(m);
+    bind_stability(m);
     m.def("reset", &reset_session, "Delete all objects in the database; existing handles become invalid.");
 }

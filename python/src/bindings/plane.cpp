@@ -217,6 +217,10 @@ void bind_planes(nb::module_ &m)
                     "(the plane name in the file is ignored).")
         .def_prop_ro("name", [](PlanePolarHandle const &h) { return h.get()->name(); })
         .def_prop_ro("plane_name", [](PlanePolarHandle const &h) { return h.get()->planeName(); })
+        .def_prop_ro("type", [](PlanePolarHandle const &h) { return int(h.get()->type()) + 1; },
+                     "Polar type 1-8 (T1POLAR ... T8POLAR).")
+        .def_prop_ro("flap_wing_count", [](PlanePolarHandle const &h) { return h.get()->nFlapCtrls(); },
+                     "Number of wings with flap settings; the core leaves the flaps of further wings at 0.")
         .def_prop_ro("velocity", [](PlanePolarHandle const &h) { return h.get()->velocity(); })
         .def_prop_ro("thin_surfaces", [](PlanePolarHandle const &h) { return h.get()->bThinSurfaces(); })
         .def_prop_rw(

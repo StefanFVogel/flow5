@@ -68,6 +68,23 @@ Gemeinsame Optionen (`PlanePolarSpec`): `method` (`vlm1`, `vlm2`, `quads`, `tril
 
 Klappen: Scharnier am Profil (`Foil.set_te_flap(0.75)`), Winkel an der Polare (`PlanePolar.set_flap_angles(wing, [links, …, rechts])`, + = Hinterkante unten, Konventionen in `docs/flaps.md`). Scharniermomente stehen in `PlaneOpp.flap_moments`.
 
+Trimmung und Zeitantwort (#5, über T7-Polaren). `trim` sucht den Steuerwert, bei dem der Kern-Trimmpunkt ein Ziel erreicht (Geschwindigkeit, CL oder α); jeder Funktionswert ist ein echter T7-Lauf:
+
+```python
+state = flow5.trim(plane, t7, flow5.Velocity(8.0), bracket=(-6.0, -1.0))   # Vorzeichenwechsel im Intervall nötig
+state.control, state.alpha, state.velocity, state.flaps                     # Klappenwinkel = Verstärkung · Steuerwert
+state = flow5.trimmed_state(plane, t7, -3.0)                                # Trimmpunkt zu festem Steuerwert
+pulse = [(0, 0), (0.5, 1), (1.5, 1), (2, 0)]                                # (t [s], Steuerwert-Abweichung), ab dem letzten Punkt 0
+resp = state.forced_response({"pitch": pulse}, duration=5.0, dt=0.01)       # längs: u w q theta (SI/rad)
+resp.time, resp["q"]
+lat = state.forced_response({"roll": pulse, "pitch": [(0, 0), (1, 0.5), (5, 0.5)]}, 5.0, 0.01, longitudinal=False)
+lat["p"]                                                                     # seitlich: v p r phi; zwei Controls überlagert
+state.initial_response((1.0, 0.0, 0.0, 0.0), duration=5.0, dt=0.01)
+state.modal_response(mode=0, duration=5.0, dt=0.01), state.mode_position(mode=0, t=0.5)
+```
+
+`flow5.TrimSolver(plane, t7)` hält dieselbe Suche für mehrere Ziele bereit (`solve`, `state_at`). Ohne Trimmlösung (Nurflügel: Elevon > 0) oder ohne Vorzeichenwechsel im Intervall wirft `trim` `ValueError`. Mehrere Controls: Der Kern rechnet eins pro Lauf; das System ist linear, die Summe der Einzelläufe ist die Antwort auf alle Eingaben zugleich (`docs/time-response.md`). Längs (`longitudinal=True`, Vorgabe) und seitlich werden getrennt gerechnet, weniger als 10⁶ Schritte (`stability::MAXTIMESTEPS`). Alle Antworten liefern Werte für t = 0, dt, …, Dauer und brechen ab, sobald ein Zustand 1e10 übersteigt. Jeder Trimm-Schritt ist ein Lauf und hängt seinen Punkt an die Polare an.
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.
@@ -100,7 +117,7 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 
 ## Tests
 
-`tests/test_analysis.py` erzeugt alle Polartypen ohne XML. Für FlyingWingFlaps gilt: T1-Sweep und T7-Trimmtabelle (α_trim, V_trim, CL, Mde/Lde für „pitch“ und „roll“) liegen innerhalb der Rundung der C++-Ausgabe (`reference/flying_wing_t7.csv`). T2–T6 und T8 werden gegeneinander geprüft: Gleichgewicht, gleiche Beiwerte bei gleichem α, Antisymmetrie in β, T6-Bereichsenden = T1. `tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
+`tests/test_analysis.py` erzeugt alle Polartypen ohne XML. Für FlyingWingFlaps gilt: T1-Sweep und T7-Trimmtabelle (α_trim, V_trim, CL, Mde/Lde für „pitch“ und „roll“) liegen innerhalb der Rundung der C++-Ausgabe (`reference/flying_wing_t7.csv`). T2–T6 und T8 werden gegeneinander geprüft: Gleichgewicht, gleiche Beiwerte bei gleichem α, Antisymmetrie in β, T6-Bereichsenden = T1. `tests/test_flight_state.py` prüft den Trimmpunkt bei δ = −3° gegen die C++-Ausgabe (α, V, alle 8 Eigenwerte) und die Trimm-Inverse für alle drei Ziele. Die Zeitantworten werden gegen unabhängige NumPy-Rechnungen geprüft: Zwangsantwort und Überlagerung gegen RK4 mit allen Eingaben zugleich, Anfangs- und Modalantwort gegen die Eigenlösung, Modenposition per Differenzenquotient gegen den Modalzustand. `tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
 
 ```bash
 tools/headless/run.sh tools/headless/run_examples.sh XFoilRun
