@@ -254,7 +254,7 @@ awk -F'\t' -v rc=$rc 'NF>1 {
   - `tools/headless/run.sh tools/headless/run_examples.sh` — alle API-Beispiele, Exit 0 erwartet
   - `tools/headless/run.sh tools/headless/python_test.sh` — Python-Bindings (ab #4)
   - Ampel-Gate: `.venv/bin/python standards/scripts/maintain_tools.py --mode commit`
-    (prüft heute nur Python; C++-Profil offen)
+    (prüft nur .py/.js/.ts/.jsx/.tsx/.html/.sql — bei reinen C++/CMake/Shell-PRs heißt GRÜN „nichts prüfbar“, kein Qualitätsbeleg; C++-Profil offen)
 - **Upstream:** `techwinder/flow5` muss mergebar bleiben — Kern-Änderungen
   minimal, kein Umformatieren bestehender Dateien. XML wird nicht erweitert (#1).
 - **Keine CI-Checks auf GitHub** (Stand 2026-12-29): `gh pr checks` liefert
@@ -266,7 +266,7 @@ awk -F'\t' -v rc=$rc 'NF>1 {
 
 | Beobachtung | Umgang |
 |---|---|
-| **GitHub-Credential ist pro Kandev-Task auf `flow5` gescoped.** Das private Submodule `standards/` (`dev-standards`) lässt sich in Subtask-Worktrees nicht von GitHub klonen („does not match any credential lease scope"). | Lokal klonen, `.gitmodules` nicht ändern: `git config submodule.standards.url /home/stefan/conexio/dev-standards && git submodule update --init standards`, danach `--setup`. Jedem neu startenden Subtask mitgeben. |
+| **GitHub-Credential ist pro Kandev-Task auf `flow5` gescoped.** Das private Submodule `standards/` (`dev-standards`) lässt sich in Subtask-Worktrees nicht von GitHub klonen („does not match any credential lease scope"). | Lokal klonen, `.gitmodules` nicht ändern: `git config submodule.standards.url /home/stefan/conexio/dev-standards && git -c protocol.file.allow=always submodule update --init standards` (ohne `protocol.file.allow` bricht Git mit „transport 'file' not allowed“ ab), danach `--setup`. Jedem neu startenden Subtask mitgeben. |
 | **`ask_user_question_kandev` in einem Subtask blockiert ihn**, bis Stefan in der Kandev-UI antwortet. Antworten per `message_task_kandev` (auch mit `reply_to_question_id` oder `interrupt`) kommen nicht durch, solange die Frage offen ist. | Stefan die Fragen wörtlich weitergeben **und** ausdrücklich sagen, dass er sie in der UI des Tasks beantworten muss. Neuen Subtasks im Prompt sagen: Rückfragen als Prosa-Nachricht, nicht per `ask_user_question_kandev`. |
 | **Der Parent kann Abhängigkeiten seiner Kinder weder entfernen noch Sessions auf ihnen starten** (`remove_task_dependency_kandev` nur für den eigenen Task, `spawn_session_kandev` scheitert ohne agent_profile). | Umschneiden = Task archivieren und mit neuem `blocked_by` neu anlegen (eigene `external_id`). |
 | **`blocked_by` löst erst aus, wenn der Vorgänger seinen Turn selbst beendet.** #5 hängt an #3, #4 und #8; jeder davon kann in REVIEW mit offener Frage hängen. | Bei jedem Lauf prüfen, ob ein Vorgänger nur auf eine Frage wartet, und ob ein entblockter Task eine Session hat (`list_task_sessions_kandev`). |
