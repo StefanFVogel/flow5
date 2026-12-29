@@ -307,36 +307,6 @@ def build_plane(name: str, wings: Sequence[WingInput], point_masses: Sequence[Po
     Build a plane from wing records with the core's builders and mesh it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec objects.
     """
 
-class PlaneOpp:
-    """Results of one plane operating point (SI units, angles in deg)."""
-
-    @property
-    def alpha(self) -> float: ...
-
-    @property
-    def ctrl(self) -> float: ...
-
-    @property
-    def velocity(self) -> float:
-        """Freestream speed [m/s]."""
-
-    @property
-    def cl(self) -> float: ...
-
-    @property
-    def cd(self) -> float: ...
-
-    @property
-    def cm(self) -> float: ...
-
-    @property
-    def flap_moments(self) -> list[list[float]]:
-        """
-        Hinge moments [N.m] per wing and flap (left to right tip); > 0 pushes the trailing edge down.
-        """
-
-    def __repr__(self) -> str: ...
-
 class Plane:
     """Handle to a plane stored in the process-wide object database."""
 
@@ -437,13 +407,334 @@ class PlanePolar:
 
     def __repr__(self) -> str: ...
 
-def run_plane(plane: Plane, polar: PlanePolar, alphas: Sequence[float], max_threads: int = 1) -> list[PlaneOpp]:
-    """
-    Run a panel analysis of the plane at the given angles of attack [deg]. Results are stored in the polar and returned per operating point; points that fail are missing. Releases the GIL while running.
-    """
-
 def plane_names() -> list[str]:
     """Names of all planes in the database."""
+
+class PolarInput:
+    """Plain plane polar record for create_plane_polar (use flow5.analysis)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def type(self) -> int: ...
+
+    @type.setter
+    def type(self, arg: int, /) -> None: ...
+
+    @property
+    def method(self) -> str: ...
+
+    @method.setter
+    def method(self, arg: str, /) -> None: ...
+
+    @property
+    def thin_surfaces(self) -> bool: ...
+
+    @thin_surfaces.setter
+    def thin_surfaces(self, arg: bool, /) -> None: ...
+
+    @property
+    def viscous(self) -> bool: ...
+
+    @viscous.setter
+    def viscous(self, arg: bool, /) -> None: ...
+
+    @property
+    def viscous_on_the_fly(self) -> bool: ...
+
+    @viscous_on_the_fly.setter
+    def viscous_on_the_fly(self, arg: bool, /) -> None: ...
+
+    @property
+    def transition_at_hinge(self) -> bool: ...
+
+    @transition_at_hinge.setter
+    def transition_at_hinge(self, arg: bool, /) -> None: ...
+
+    @property
+    def ncrit(self) -> float: ...
+
+    @ncrit.setter
+    def ncrit(self, arg: float, /) -> None: ...
+
+    @property
+    def xtr_top(self) -> float: ...
+
+    @xtr_top.setter
+    def xtr_top(self, arg: float, /) -> None: ...
+
+    @property
+    def xtr_bot(self) -> float: ...
+
+    @xtr_bot.setter
+    def xtr_bot(self, arg: float, /) -> None: ...
+
+    @property
+    def velocity(self) -> float: ...
+
+    @velocity.setter
+    def velocity(self, arg: float, /) -> None: ...
+
+    @property
+    def alpha(self) -> float: ...
+
+    @alpha.setter
+    def alpha(self, arg: float, /) -> None: ...
+
+    @property
+    def beta(self) -> float: ...
+
+    @beta.setter
+    def beta(self, arg: float, /) -> None: ...
+
+    @property
+    def phi(self) -> float: ...
+
+    @phi.setter
+    def phi(self, arg: float, /) -> None: ...
+
+    @property
+    def density(self) -> float: ...
+
+    @density.setter
+    def density(self, arg: float, /) -> None: ...
+
+    @property
+    def kinematic_viscosity(self) -> float: ...
+
+    @kinematic_viscosity.setter
+    def kinematic_viscosity(self, arg: float, /) -> None: ...
+
+    @property
+    def ground_effect(self) -> bool: ...
+
+    @ground_effect.setter
+    def ground_effect(self, arg: bool, /) -> None: ...
+
+    @property
+    def ground_height(self) -> float: ...
+
+    @ground_height.setter
+    def ground_height(self, arg: float, /) -> None: ...
+
+    @property
+    def reference(self) -> str: ...
+
+    @reference.setter
+    def reference(self, arg: str, /) -> None: ...
+
+    @property
+    def reference_area(self) -> float: ...
+
+    @reference_area.setter
+    def reference_area(self, arg: float, /) -> None: ...
+
+    @property
+    def reference_span(self) -> float: ...
+
+    @reference_span.setter
+    def reference_span(self, arg: float, /) -> None: ...
+
+    @property
+    def reference_chord(self) -> float: ...
+
+    @reference_chord.setter
+    def reference_chord(self, arg: float, /) -> None: ...
+
+    @property
+    def include_other_wing_areas(self) -> bool: ...
+
+    @include_other_wing_areas.setter
+    def include_other_wing_areas(self, arg: bool, /) -> None: ...
+
+    @property
+    def plane_inertia(self) -> bool: ...
+
+    @plane_inertia.setter
+    def plane_inertia(self, arg: bool, /) -> None: ...
+
+    @property
+    def mass(self) -> float: ...
+
+    @mass.setter
+    def mass(self, arg: float, /) -> None: ...
+
+    @property
+    def cog(self) -> tuple[float, float, float]: ...
+
+    @cog.setter
+    def cog(self, arg: tuple[float, float, float], /) -> None: ...
+
+    @property
+    def inertia_tensor(self) -> tuple[float, float, float, float]: ...
+
+    @inertia_tensor.setter
+    def inertia_tensor(self, arg: tuple[float, float, float, float], /) -> None: ...
+
+    @property
+    def flap_angles(self) -> list[list[float]]: ...
+
+    @flap_angles.setter
+    def flap_angles(self, arg: Sequence[Sequence[float]], /) -> None: ...
+
+    @property
+    def avl_controls(self) -> list[tuple[str, list[float]]]: ...
+
+    @avl_controls.setter
+    def avl_controls(self, arg: Sequence[tuple[str, Sequence[float]]], /) -> None: ...
+
+    @property
+    def operating_ranges(self) -> list[tuple[float, float]]: ...
+
+    @operating_ranges.setter
+    def operating_ranges(self, arg: Sequence[tuple[float, float]], /) -> None: ...
+
+    @property
+    def inertia_ranges(self) -> list[tuple[float, float]]: ...
+
+    @inertia_ranges.setter
+    def inertia_ranges(self, arg: Sequence[tuple[float, float]], /) -> None: ...
+
+    @property
+    def angle_ranges(self) -> list[list[tuple[float, float]]]: ...
+
+    @angle_ranges.setter
+    def angle_ranges(self, arg: Sequence[Sequence[tuple[float, float]]], /) -> None: ...
+
+class StabilityResult:
+    """
+    Type 7 results: derivatives (SI), state matrices and modes of the trimmed point.
+    """
+
+    @property
+    def derivatives(self) -> dict[str, float]:
+        """
+        Dimensional (Xu ... Nr) and non-dimensional (CXu ... Cnr) stability derivatives.
+        """
+
+    @property
+    def control_names(self) -> list[str]: ...
+
+    @property
+    def control_derivatives(self) -> list[dict[str, float]]:
+        """
+        Per AVL control: dimensional Xde ... Nde [per control unit] and non-dimensional CXe ... CNe.
+        """
+
+    @property
+    def eigenvalues(self) -> list[complex]:
+        """4 longitudinal, then 4 lateral modes [1/s]."""
+
+    @property
+    def eigenvectors(self) -> list[list[complex]]:
+        """Per mode: (u, w, q, theta) or (v, p, r, phi)."""
+
+    @property
+    def a_long(self) -> list[list[float]]:
+        """Longitudinal state matrix for (u, w, q, theta)."""
+
+    @property
+    def a_lat(self) -> list[list[float]]:
+        """Lateral state matrix for (v, p, r, phi)."""
+
+    @property
+    def b_long(self) -> list[list[float]]:
+        """Longitudinal control vectors, one per AVL control."""
+
+    @property
+    def b_lat(self) -> list[list[float]]:
+        """Lateral control vectors, one per AVL control."""
+
+    @property
+    def neutral_point_x(self) -> float:
+        """Neutral point x position [m]."""
+
+class PlaneOpp:
+    """Results of one plane operating point (SI units, angles in deg)."""
+
+    @property
+    def alpha(self) -> float: ...
+
+    @property
+    def beta(self) -> float:
+        """
+        Sideslip [deg]; type 6 points store the opposite sign of the range (core).
+        """
+
+    @property
+    def phi(self) -> float: ...
+
+    @property
+    def ctrl(self) -> float:
+        """Control value (T6: range parameter, T7: control variable)."""
+
+    @property
+    def velocity(self) -> float:
+        """Freestream speed [m/s]."""
+
+    @property
+    def mass(self) -> float:
+        """Mass of the operating point [kg]."""
+
+    @property
+    def cl(self) -> float: ...
+
+    @property
+    def cd(self) -> float: ...
+
+    @property
+    def cd_induced(self) -> float: ...
+
+    @property
+    def cd_viscous(self) -> float: ...
+
+    @property
+    def cy(self) -> float:
+        """Side force coefficient."""
+
+    @property
+    def croll(self) -> float:
+        """Rolling moment coefficient (inviscid)."""
+
+    @property
+    def cm(self) -> float: ...
+
+    @property
+    def cn(self) -> float:
+        """Yawing moment coefficient."""
+
+    @property
+    def flap_moments(self) -> list[list[float]]:
+        """
+        Hinge moments [N.m] per wing and flap (left to right tip); > 0 pushes the trailing edge down.
+        """
+
+    @property
+    def span(self) -> list[dict[str, Annotated[NDArray[numpy.float64], dict(shape=(None,))]]]:
+        """
+        Span distributions per wing as dicts of numpy arrays (y [m], chord, cl, cd_induced, ...).
+        """
+
+    @property
+    def stability(self) -> StabilityResult | None:
+        """Type 7 stability results, None for other types."""
+
+    def __repr__(self) -> str: ...
+
+def create_plane_polar(plane: Plane, name: str, spec: PolarInput) -> PlanePolar:
+    """
+    Create a plane polar of any type from a plain record. Prefer flow5.create_polar.
+    """
+
+def run_plane(plane: Plane, polar: PlanePolar, values: Sequence[float], max_threads: int = 1) -> list[PlaneOpp]:
+    """
+    Run a plane analysis. values are the polar's running variable: alpha [deg] for types 1-3, velocity [m/s] for type 4, beta [deg] for type 5, the range parameter for type 6, the control value for type 7. Results are stored in the polar and returned per operating point; points that fail are missing. Releases the GIL while running.
+    """
+
+def run_plane_points(plane: Plane, polar: PlanePolar, points: Sequence[tuple[float, float, float]], max_threads: int = 1) -> list[PlaneOpp]:
+    """
+    Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.
+    """
 
 def reset() -> None:
     """Delete all objects in the database; existing handles become invalid."""
