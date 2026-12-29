@@ -318,7 +318,7 @@ class Plane:
 
     def to_xml(self, path: str) -> None:
         """
-        Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files. Hinges are not part of either file, use save_project to keep them.
+        Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files (foil names must be plain file names). Hinges are not part of either file, use save_project to keep them.
         """
 
     @property

@@ -125,3 +125,25 @@ def test_xml_export_needs_a_writable_path(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="cannot open"):
         plane.to_xml(str(target))
     assert not target.parent.exists()
+
+
+def test_xml_export_rejects_foil_names_that_are_paths(tmp_path: Path) -> None:
+    traversal = "../outside"
+    flow5.Foil.naca(10, panels=200, name=traversal)
+    sections = [flow5.Section(y=0.0, chord=0.3, foil=traversal), flow5.Section(y=1.0, chord=0.2, foil=traversal)]
+    plane = flow5.build_plane("traversal", [flow5.WingSpec("Wing", sections=sections)])
+    target = tmp_path / "export" / "plane.xml"
+    target.parent.mkdir()
+
+    with pytest.raises(ValueError, match="cannot be used as a file name"):
+        plane.to_xml(str(target))
+    assert not target.exists()
+    assert not (tmp_path / "outside.dat").exists()
+
+
+def test_xml_export_reports_foil_files_it_cannot_write(tmp_path: Path) -> None:
+    plane, _, _ = make_project()
+    (tmp_path / f"{ELEVON_FOIL}.dat").mkdir()
+
+    with pytest.raises(RuntimeError, match="writing the foil file"):
+        plane.to_xml(str(tmp_path / "plane.xml"))

@@ -54,6 +54,7 @@ ProjectContents collect_contents(bool thick_surfaces)
         auto *plane = dynamic_cast<PlaneXfl *>(Objects3d::planeAt(i));
         if (!plane)
             continue; // STL planes have no Python handle
+        ensure_unique_wing_names(plane);
         ensure_foils_exist(plane);
         plane->makePlane(thick_surfaces, false, true);
         contents.planes.push_back({plane->name(), thick_surfaces, g_session});
