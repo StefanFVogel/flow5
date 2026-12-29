@@ -86,9 +86,6 @@ class Stab3dCtrls : public QWidget
 
         int m_iActiveMode;
 
-
-        double m_vabs[4], m_phi[4];
-
         QRadioButton *m_prbNoMode;
         QRadioButton *m_prbMode[8];
         QSlider *m_pslAnimAmplitude;

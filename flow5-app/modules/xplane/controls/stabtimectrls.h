@@ -46,6 +46,11 @@ class PlanePolar;
 class CPTableView;
 class ActionItemModel;
 
+namespace stability
+{
+    struct ControlHistory;
+}
+
 class StabTimeCtrls : public QFrame
 {
     Q_OBJECT
@@ -84,7 +89,7 @@ class StabTimeCtrls : public QFrame
         void connectSignals();
         void appendRow(const Curve *pCurve);
 
-        double getControlInput(const double &time) const;
+        stability::ControlHistory controlHistory() const;
         void fillCurvesForcedResponse(const PlaneOpp *pPOpp, Curve **pCurve);
         void fillCurvesPerturbation(const PlaneOpp *pPOpp, Curve **pCurve);
         void addCurve();
