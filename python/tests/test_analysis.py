@@ -1,6 +1,7 @@
 """Plane polars T1-T8 defined in Python (#5), checked against FlyingWingFlaps (C++) and against each other."""
 
 import math
+import warnings
 
 import numpy as np
 import pytest
@@ -213,6 +214,35 @@ def test_interpolated_viscous_drag_with_flaps_warns(plane: flow5.Plane) -> None:
     spec = flow5.FixedSpeedPolar(velocity=10.0, flaps={LEFT: 2.0}, viscous_drag=flow5.ViscousDrag.INTERPOLATED)
     with pytest.warns(UserWarning, match="ignores flap deflections"):
         flow5.create_polar(plane, spec, "viscous")
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        flow5.ControlPolar(velocity=(10.0, 10.0), flaps={LEFT: (0.0, -4.0)}, viscous_drag=flow5.ViscousDrag.ON_THE_FLY),
+        flow5.StabilityPolar(flap_gains=PITCH, controls=[PITCH], viscous_drag=flow5.ViscousDrag.ON_THE_FLY),
+    ],
+    ids=["T6", "T7"],
+)
+def test_on_the_fly_viscous_drag_with_flaps_warns_for_t6_and_t7(
+    plane: flow5.Plane, spec: flow5.ControlPolar | flow5.StabilityPolar
+) -> None:
+    with pytest.warns(UserWarning, match="stored flap settings"):
+        flow5.create_polar(plane, spec, "viscous")
+
+
+def test_on_the_fly_viscous_drag_with_fixed_flaps_does_not_warn(plane: flow5.Plane) -> None:
+    spec = flow5.FixedSpeedPolar(velocity=10.0, flaps={LEFT: 2.0}, viscous_drag=flow5.ViscousDrag.ON_THE_FLY)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        flow5.create_polar(plane, spec, "viscous")
+
+
+def test_control_polar_speed_and_mass_must_be_positive(plane: flow5.Plane) -> None:
+    with pytest.raises(ValueError, match="velocity range must be > 0"):
+        flow5.create_polar(plane, flow5.ControlPolar(velocity=(0.0, 10.0)), "c")
+    with pytest.raises(ValueError, match="mass range must be > 0"):
+        flow5.create_polar(plane, flow5.ControlPolar(velocity=(10.0, 10.0), mass=(-1.0, 1.0)), "c")
 
 
 def test_results_table_and_dataframe(plane: flow5.Plane) -> None:
