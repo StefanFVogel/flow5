@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from flow5._core import Plane, PlaneOpp, PlanePolar, StabilityResult
+from flow5._core import MAX_TIME_STEPS, Plane, PlaneOpp, PlanePolar, StabilityResult
 from flow5._core import forced_response as _forced_response
 from flow5._core import initial_condition_response as _initial_condition_response
 from flow5._core import modal_response as _modal_response
@@ -17,7 +17,6 @@ from flow5.analysis import MissingPointsWarning, run
 
 STABILITY_POLAR_TYPE = 7
 DEFAULT_CONTROL_TOLERANCE = 1.0e-3
-MAX_TIME_STEPS = 1_000_000
 DEFAULT_MAX_ITERATIONS = 60
 LONGITUDINAL_STATES = ("u", "w", "q", "theta")
 LATERAL_STATES = ("v", "p", "r", "phi")
@@ -84,11 +83,14 @@ class FlightState:
 
     ``control`` is the polar's control variable; each flap is deflected by its gain x control
     (``flaps``, deg, + = trailing edge down). Time responses are perturbations about this state.
+    ``target_error`` is the target quantity minus the target value for states found by ``trim``
+    (None otherwise).
     """
 
     control: float
     flaps: Mapping[str, float]
     point: PlaneOpp
+    target_error: float | None = None
 
     @property
     def alpha(self) -> float:
@@ -217,6 +219,18 @@ def _steps(duration: float, dt: float) -> int:
     return max(1, round(ratio))
 
 
+def _check_solve_inputs(
+    target: TrimTarget, bracket: tuple[float, float], tolerance: float, max_iterations: int
+) -> None:
+    a, b = bracket
+    if not all(math.isfinite(value) for value in (target.value, a, b, tolerance)):
+        raise ValueError("target value, bracket and tolerance must be finite")
+    if tolerance <= 0.0 or max_iterations < 1:
+        raise ValueError("tolerance must be > 0 and max_iterations >= 1")
+    if a == b:
+        raise ValueError("the bracket needs two different control values")
+
+
 class TrimSolver:
     """Finds the control value of a type 7 polar whose trimmed point reaches a target quantity.
 
@@ -258,9 +272,11 @@ class TrimSolver:
             The trimmed state at the last evaluated control.
 
         Raises:
-            ValueError: If the core finds no trim at an evaluated control, the target is not inside
-                the bracket, or the iteration does not converge.
+            ValueError: If the inputs are not finite (tolerance > 0, max_iterations >= 1, distinct bracket
+                ends), the core finds no trim at an evaluated control, the target is not inside the
+                bracket, or the iteration does not converge.
         """
+        _check_solve_inputs(target, bracket, tolerance, max_iterations)
         a, b = bracket
         point_a, point_b = self._point(a), self._point(b)
         fa, fb = target.of(point_a) - target.value, target.of(point_b) - target.value
@@ -271,7 +287,7 @@ class TrimSolver:
             )
         for _ in range(max_iterations):
             if fb == 0.0 or abs(b - a) < tolerance:
-                return self._state(b, point_b)
+                return self._state(b, point_b, fb)
             c = b - fb * (b - a) / (fb - fa)
             point_c = self._point(c)
             fc = target.of(point_c) - target.value
@@ -298,12 +314,12 @@ class TrimSolver:
             raise ValueError(f"the core found no trimmed state with positive lift at control {control:.6g}")
         return points[0]
 
-    def _state(self, control: float, point: PlaneOpp) -> FlightState:
+    def _state(self, control: float, point: PlaneOpp, target_error: float | None = None) -> FlightState:
         wings = self._polar.flap_wing_count
         gains = {wing: self._polar.flap_angles(wing) for wing in range(wings)}
         flaps = {flap.name: gains[flap.wing][flap.index] * control if flap.wing < wings else 0.0
                  for flap in self._plane.flaps}
-        return FlightState(control=control, flaps=flaps, point=point)
+        return FlightState(control=control, flaps=flaps, point=point, target_error=target_error)
 
 
 def trim(

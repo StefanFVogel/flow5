@@ -750,6 +750,8 @@ def run_plane_points(plane: Plane, polar: PlanePolar, points: Sequence[tuple[flo
     Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.
     """
 
+MAX_TIME_STEPS: int = 1000000
+
 def forced_response(stability: StabilityResult, control: int, times: Sequence[float], values: Sequence[float], dt: float, steps: int, longitudinal: bool) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,))], Annotated[NDArray[numpy.float64], dict(shape=(None, None))]]:
     """
     Response to the history of one AVL control, given by at least two points (t [s], value) linearly interpolated, 0 before the first and from the last point on; RK4 with steps of dt [s]. Returns (time, state) with steps + 1 samples from t = 0, the state (u, w, q, theta) or (v, p, r, phi) in SI units and rad; stops early once a state exceeds 1e10. Prefer FlightState.forced_response.

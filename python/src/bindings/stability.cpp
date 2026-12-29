@@ -139,6 +139,7 @@ std::array<double, DOF_COUNT> mode_position(StabilityResult const &s, int mode, 
 
 void bind_stability(nb::module_ &m)
 {
+    m.attr("MAX_TIME_STEPS") = stability::MAXTIMESTEPS;
     m.def("forced_response", &forced_response, nb::arg("stability"), nb::arg("control"), nb::arg("times"),
           nb::arg("values"), nb::arg("dt"), nb::arg("steps"), nb::arg("longitudinal"),
           "Response to the history of one AVL control, given by at least two points (t [s], value) linearly "
