@@ -36,6 +36,7 @@
 #include <interfaces/graphs/graph/graph.h>
 #include <interfaces/graphs/containers/splinedgraphwt.h>
 #include <interfaces/widgets/customwts/floatedit.h>
+#include <api/stabtimeresponse.h>
 
 class XPlane;
 class FloatEdit;
@@ -84,7 +85,7 @@ class StabTimeCtrls : public QFrame
         void connectSignals();
         void appendRow(const Curve *pCurve);
 
-        double getControlInput(const double &time) const;
+        stability::ControlHistory controlHistory() const;
         void fillCurvesForcedResponse(const PlaneOpp *pPOpp, Curve **pCurve);
         void fillCurvesPerturbation(const PlaneOpp *pPOpp, Curve **pCurve);
         void addCurve();
