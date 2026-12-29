@@ -10,9 +10,13 @@
       3. type 7 polar: elevon angle as control variable -> trimmed alpha
          (Cm = 0) and trim speed for each elevon angle, plus control
          derivatives for an elevator and an aileron mix (AVL controls)
-      4. writes the type 7 polar with the existing XML writer, reads it
+      4. time response of a trimmed type 7 condition (issue #8): elevon
+         pulse, initial conditions, modes; the core functions in flow5-lib
+         are compared with a frozen copy of the former GUI code
+         (legacytimeresponse.h)
+      5. writes the type 7 polar with the existing XML writer, reads it
          back and compares the flap settings and AVL gains
-      5. checks the physical plausibility of the results; the exit code is
+      6. checks the physical plausibility of the results; the exit code is
          0 if all checks pass, 1 otherwise
 
     Conventions verified in the flow5-lib sources (see docs/flaps.md):
@@ -23,6 +27,7 @@
 
 *****************************************************************************/
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -34,6 +39,7 @@
 #include <QFile>
 
 #include <api.h>
+#include <bspline.h>
 #include <flow5-io.h>
 #include <foil.h>
 #include <objects2d.h>
@@ -44,10 +50,13 @@
 #include <planepolarnamemaker.h>
 #include <planetask.h>
 #include <planexfl.h>
+#include <stabtimeresponse.h>
 #include <units.h>
 #include <wingopp.h>
 #include <wingxfl.h>
 #include <xmlplanepolarwriter.h>
+
+#include "legacytimeresponse.h"
 
 namespace
 {
@@ -86,6 +95,18 @@ namespace
     // positive lift, below -6° the trimmed alpha exceeds ~13° (beyond an inviscid model)
     const std::vector<double> TRIM_ANGLES   = {-6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0};
     constexpr double ALPHA_REF        = 4.0;   // alpha used for the flap derivatives
+
+    // --- time response (issue #8) -------------------------------------------
+    constexpr double TIME_TRIM_ANGLE  = -3.0;  // trimmed condition of the T7 sweep used for the response
+    // control history: B-spline control points (t [s], control value = elevon angle [°])
+    const std::vector<std::array<double, 2>> ELEVON_PULSE = {{0.0, 0.0}, {0.2, 1.0}, {0.8, 1.0}, {1.0, 0.0}};
+    // {deltaT [s], total time [s]} as entered in the GUI; the first one is the GUI default
+    const std::vector<std::array<double, 2>> TIME_SETTINGS = {{0.001, 1.0}, {0.01, 10.0}};
+    constexpr double INITIAL_U        = 1.0;   // initial perturbation u (or v) [m/s]
+    constexpr double INITIAL_W        = 0.5;   // initial perturbation w [m/s] (or p [rad/s])
+    constexpr double INITIAL_Q        = 0.1;   // initial perturbation q (or r) [rad/s]
+    constexpr int    MODE_TIME_STEPS  = 200;   // mode animation: number of time samples
+    constexpr double MODE_TIME_STEP   = 0.05;  // mode animation: time step [s]
 
     // --- plausibility bounds ----------------------------------------------
     constexpr double TOL_SYM          = 1.0e-6; // relative symmetry tolerance
@@ -216,6 +237,57 @@ namespace
     bool nearlyEqual(double a, double b, double reltol)
     {
         return std::fabs(a-b) <= reltol*std::max({1.0, std::fabs(a), std::fabs(b)});
+    }
+
+    /** curves of the forced response as filled by StabTimeCtrls::fillCurvesForcedResponse */
+    std::array<legacy::LegacyCurve, 4> forcedCurves(stability::TimeResponse const &resp, bool bLong, int plotInterval)
+    {
+        std::array<legacy::LegacyCurve, 4> c;
+        for(int j=0; j<4; j++) c[j].appendPoint(0.0, resp.m_State[0][j]);
+        for(int i=0; i<resp.size()-1; i++)
+        {
+            if(i%plotInterval!=0) continue;
+            double t = resp.m_Time[i+1];
+            std::array<double, 4> const &y = resp.m_State[i+1];
+            c[0].appendPoint(t, y[0]*Units::mstoUnit());
+            c[1].appendPoint(t, bLong ? y[1]*Units::mstoUnit() : y[1]*180.0/PI);
+            c[2].appendPoint(t, y[2]*180.0/PI);
+            c[3].appendPoint(t, y[3]*180.0/PI);
+        }
+        return c;
+    }
+
+    /** curves of the initial condition and modal responses as filled by StabTimeCtrls::fillCurvesPerturbation */
+    std::array<legacy::LegacyCurve, 4> perturbationCurves(stability::TimeResponse const &resp, bool bLong)
+    {
+        std::array<legacy::LegacyCurve, 4> c;
+        for(int i=0; i<resp.size(); i++)
+        {
+            double t = resp.m_Time[i];
+            std::array<double, 4> const &y = resp.m_State[i];
+            c[0].appendPoint(t, y[0]);
+            c[1].appendPoint(t, bLong ? y[1] : y[1]*180.0/PI);
+            c[2].appendPoint(t, y[2]*180.0/PI);
+            c[3].appendPoint(t, y[3]*180.0/PI);
+        }
+        return c;
+    }
+
+    /** max. absolute deviation of the curve points; infinite if the curves differ in size, are empty or hold NaN */
+    double maxDeviation(legacy::LegacyCurve const ref[4], std::array<legacy::LegacyCurve, 4> const &cur)
+    {
+        double dev = 0.0;
+        for(int j=0; j<4; j++)
+        {
+            if(ref[j].x.empty() || ref[j].x.size()!=cur[j].x.size()) return INFINITY;
+            for(size_t i=0; i<ref[j].x.size(); i++)
+            {
+                double dx = std::fabs(ref[j].x[i]-cur[j].x[i]), dy = std::fabs(ref[j].y[i]-cur[j].y[i]);
+                if(std::isnan(dx) || std::isnan(dy)) return INFINITY;
+                dev = std::max({dev, dx, dy});
+            }
+        }
+        return dev;
     }
 
     /** symmetric elevon deflection: same angle on all flaps of wing 0 */
@@ -375,7 +447,124 @@ int main()
     check(bControlSymmetry, "pitch mix gives no roll moment, roll mix gives no pitch moment");
 
     // ------------------------------------------------------------------------
-    // 3. XML round trip of the type 7 polar with the existing writer/reader
+    // 3. Time response of a trimmed condition (issue #8): elevon input -> response,
+    //    core functions compared with the former GUI code (legacytimeresponse.h)
+    // ------------------------------------------------------------------------
+    std::cout << "\nTime response (flow5-lib, stability::...) vs former GUI code\n";
+    PlaneOpp const *pTrim = nullptr;
+    for(PlaneOpp const *pPOpp : t7opps)
+        if(std::fabs(pPOpp->ctrl()-TIME_TRIM_ANGLE)<ANGLEPRECISION) pTrim = pPOpp;
+    bool bTimeOK = pTrim!=nullptr;
+    double devForced=0, devPerturb=0, devPosition=0;
+    if(pTrim)
+    {
+        std::cout << std::format("  trimmed condition: delta={:g}°  alpha={:.3f}°  V={:.3f} m/s\n", pTrim->ctrl(), pTrim->alpha(), pTrim->QInf());
+        for(int i=0; i<8; i++)
+            std::cout << std::format("  eigenvalue {:d}: {:12.5f} {:+12.5f}i\n", i, pTrim->m_EigenValue[i].real(), pTrim->m_EigenValue[i].imag());
+
+        // the control history as defined in the GUI: a B-spline in the input graph
+        BSpline spline;
+        for(auto const &pt : ELEVON_PULSE) spline.appendControlPoint(pt[0], pt[1]);
+        spline.updateSpline();
+        spline.makeCurve();
+        stability::ControlHistory ctrl;
+        for(int io=0; io<spline.outputSize(); io++)
+        {
+            ctrl.m_Time.push_back(spline.outputPt(io).x);
+            ctrl.m_Value.push_back(spline.outputPt(io).y);
+        }
+
+        double peakq=0, peaktheta=0, peakp=0, firstq=0, firstp=0;
+        for(auto const &setting : TIME_SETTINGS) // {deltaT, totalTime} as entered in the GUI
+        {
+            double const deltaT = setting[0], totalTime = setting[1];
+            // time step logic of the GUI, see StabTimeCtrls::fillCurvesForcedResponse
+            double dt = totalTime/1000.;
+            if(dt<deltaT) dt = deltaT;
+            int nSteps       = std::min(1000, int(totalTime/dt));
+            int plotInterval = std::max(1,    int(nSteps/200));
+
+            for(int iCtrl=0; iCtrl<pT7->nAVLCtrls(); iCtrl++)
+            {
+                for(bool bLong : {true, false})
+                {
+                    legacy::LegacyCurve ref[4];
+                    legacy::fillCurvesForcedResponse(pTrim, ref, bLong, iCtrl, spline, deltaT, totalTime);
+                    stability::TimeResponse resp;
+                    bTimeOK = stability::forcedResponse(*pTrim, bLong, iCtrl, ctrl, dt, nSteps, resp) && bTimeOK;
+                    devForced = std::max(devForced, maxDeviation(ref, forcedCurves(resp, bLong, plotInterval)));
+                    for(auto const &y : resp.m_State)
+                    {
+                        if(bLong && iCtrl==0)
+                        {
+                            if(firstq==0.0) firstq = y[2];
+                            if(std::fabs(y[2])>std::fabs(peakq))     peakq = y[2];
+                            if(std::fabs(y[3])>std::fabs(peaktheta)) peaktheta = y[3];
+                        }
+                        if(!bLong && iCtrl==1)
+                        {
+                            if(firstp==0.0) firstp = y[1];
+                            if(std::fabs(y[1])>std::fabs(peakp)) peakp = y[1];
+                        }
+                    }
+                }
+            }
+
+            double const stabVar[]{INITIAL_U, INITIAL_W, INITIAL_Q};
+            for(bool bLong : {true, false})
+            {
+                legacy::LegacyCurve ref[4];
+                legacy::fillCurvesPerturbation(pTrim, ref, bLong, legacy::INITIALCONDITIONS, 0, stabVar, deltaT, totalTime);
+                stability::TimeResponse resp;
+                bTimeOK = stability::initialConditionResponse(*pTrim, bLong, {stabVar[0], stabVar[1], stabVar[2], 0.0}, dt, nSteps, resp) && bTimeOK;
+                devPerturb = std::max(devPerturb, maxDeviation(ref, perturbationCurves(resp, bLong)));
+            }
+            for(int iMode=0; iMode<8; iMode++)
+            {
+                legacy::LegacyCurve ref[4];
+                legacy::fillCurvesPerturbation(pTrim, ref, iMode<4, legacy::MODALRESPONSE, iMode, stabVar, deltaT, totalTime);
+                stability::TimeResponse resp;
+                bTimeOK = stability::modalResponse(*pTrim, iMode, dt, nSteps, resp) && bTimeOK;
+                devPerturb = std::max(devPerturb, maxDeviation(ref, perturbationCurves(resp, iMode<4)));
+            }
+        }
+
+        for(int iMode=-1; iMode<=8; iMode++) // includes the invalid indices
+        {
+            for(int it=0; it<=MODE_TIME_STEPS; it++)
+            {
+                double t = it*MODE_TIME_STEP;
+                // the former GUI code never received a mode index > 7: the expected result is 0
+                double ref[6]{0,0,0,0,0,0};
+                std::array<double, 6> dof;
+                if(iMode<=7) legacy::getPosition(pTrim, iMode, t, ref);
+                stability::modePosition(*pTrim, iMode, t, dof);
+                for(int i=0; i<6; i++)
+                {
+                    double d = std::fabs(dof[i]-ref[i]);
+                    devPosition = std::isnan(d) ? INFINITY : std::max(devPosition, d);
+                }
+            }
+        }
+
+        std::cout << std::format("  elevon pulse (pitch control): peak q={:.3f}°/s  peak theta={:.3f}°\n", peakq*180.0/PI, peaktheta*180.0/PI);
+        std::cout << std::format("  elevon pulse (roll control):  peak p={:.3f}°/s\n", peakp*180.0/PI);
+        std::cout << std::format("  max. deviation core vs GUI code: forced={:g}  initial/modal={:g}  mode position={:g}\n",
+                                 devForced, devPerturb, devPosition);
+        // roll control {+1,-1}: left elevon TE down, right elevon TE up
+        double const Lde = pTrim->m_SD.Lde.at(1);
+        std::cout << "\nChecks: time response\n";
+        check(bTimeOK, "core functions accept the trimmed type 7 condition");
+        check(devForced==0.0,   "forced response identical to the former GUI code (all controls, both directions)");
+        check(devPerturb==0.0,  "initial condition and modal responses identical to the former GUI code");
+        check(devPosition==0.0, "mode animation positions identical to the former GUI code");
+        check(firstq<0.0, "elevon pulse TE down pitches the nose down (q < 0 at the start)");
+        check(firstp*Lde>0.0, "differential elevon starts rolling in the direction of the roll moment Lde");
+    }
+    else check(false, "trimmed type 7 condition for the time response");
+
+    // ------------------------------------------------------------------------
+    // 4. XML round trip of the type 7 polar with the existing writer/reader
     // ------------------------------------------------------------------------
     std::filesystem::path xmlpath = std::filesystem::temp_directory_path() / "FlyingWingFlaps_T7.xml";
     bool bXmlOK = false;

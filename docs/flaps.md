@@ -42,7 +42,7 @@ Ergebnis von Issue #3 (Teil von Epic #1). Stand: flow5 v7.60, 2026-12-29. Alle A
 | T6 (Control-Polar) | **eigener Mechanismus**: pro Flügel eine Liste `CtrlRange` (Index 0 = Neigung des ganzen Flügels, 1… = Klappen), linear über den Steuerparameter t∈[0,1] interpoliert, ebenso V, α, β, Masse, Schwerpunkt. Kein Trimmen. `flapCtrls` werden nicht verwendet | `T6Loop()` `planetask.cpp:664`, `setRangePositions3/4` `planexfl.cpp:1752`/`:1674`, `resetAngleRanges()` `planepolar.cpp:964` |
 | T7 (Stabilität) | `flapCtrls` sind **Verstärkungen [°/Steuereinheit]**; Klappe = Verstärkung × Steuerwert der Liste. Pro Steuerwert: **Trimm-α (Cm = 0)** und Trimm-V aus Gewicht = Auftrieb, dann Stabilitäts- und – für aktive AVL-Controls – **Steuerableitungen** (Vorwärtsdifferenz, Δ = 0,001 Steuereinheit), Zustandsmatrizen und Eigenwerte ▶ | `T7Loop()` `planetask.cpp:1963`, `setFlaps(…, ctrl)` `planexfl.cpp:1945–1948`, `computeTrimmedConditions()` `p3analysis.cpp:1195`, `computeControlDerivatives()` `planetask.cpp:2400` |
 
-**AVL-Controls** wirken nur in T7 (Steuerableitungen und B-Matrizen der Zustandsraumdarstellung); sie verändern den Rechenpunkt selbst nicht. Die Zeitantwort auf Steuereingaben, die diese B-Matrizen nutzt, liegt nur in der GUI → #8.
+**AVL-Controls** wirken nur in T7 (Steuerableitungen und B-Matrizen der Zustandsraumdarstellung); sie verändern den Rechenpunkt selbst nicht. Die Zeitantwort auf Steuereingaben, die diese B-Matrizen nutzt, liegt seit #8 im Kern (`stability::forcedResponse`, [time-response.md](time-response.md)).
 
 ## Trimmung über Klappen
 
@@ -67,7 +67,7 @@ Ergebnis von Issue #3 (Teil von Epic #1). Stand: flow5 v7.60, 2026-12-29. Alle A
 | Klappenwinkel für Ziel-Flugzustand | ❌ (Python, s. o.) | ❌ | ❌ |
 | Ergebnisse: CL, Cm, Scharniermomente | ✅ `PlaneOpp::aeroForces()`, `WOpp(iw).m_FlapMoment` ▶ | – (Text-Export der Polare) | – |
 | Steuerableitungen, B-Matrizen | ✅ `PlaneOpp::m_SD.Xde…Nde`, `m_BLong/m_BLat` ▶ | – | – |
-| Zeitantwort auf Klappeneingabe | ❌ | ❌ | ✅ `stabtimectrls.cpp:854` → #8 |
+| Zeitantwort auf Klappeneingabe | ✅ `stability::forcedResponse` (#8) ▶ | ❌ | ✅ (ruft den Kern) |
 | Profil-Klappe einstellen, Panels drehen (Editor/Ansicht) | ✅ (GUI ruft `setTEFlapData`, `setFlaps`, `setRangePositions*` des Kerns) | – | Darstellung |
 
 ## Referenzfall `API_examples/FlyingWingFlaps`
@@ -87,7 +87,7 @@ tools/headless/run.sh tools/headless/build.sh FlyingWingFlaps
 tools/headless/run.sh tools/headless/run_examples.sh FlyingWingFlaps   # Exit 0 = alle Prüfungen bestanden, ~6 s
 ```
 
-Das Beispiel ist zugleich **Regressionstest**: 13 Plausibilitätsprüfungen, Exit-Code ≠ 0 bei einer Abweichung; es ist in die Standardliste von `build.sh`/`run_examples.sh` aufgenommen.
+Das Beispiel ist zugleich **Regressionstest**: 19 Prüfungen (13 aus #3, 6 zur Zeitantwort aus #8, siehe [time-response.md](time-response.md)), Exit-Code ≠ 0 bei einer Abweichung; es ist in die Standardliste von `build.sh`/`run_examples.sh` aufgenommen.
 
 ### Ergebnisse (Lauf 2026-12-29)
 
