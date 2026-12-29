@@ -11,6 +11,7 @@
 #include <tuple>
 #include <vector>
 
+#include <QFile>
 #include <gmsh.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -25,6 +26,8 @@
 #include <planepolar.h>
 #include <planexfl.h>
 #include <wingxfl.h>
+#include <xmlplanepolarwriter.h>
+#include <xmlplanewriter.h>
 
 #include "plane_handles.h"
 #include "session.h"
@@ -109,6 +112,32 @@ std::vector<int> flap_counts(PlaneXfl const *plane)
     return counts;
 }
 
+template <typename Writer, typename Write> void write_xml_file(std::string const &path, Write const &write)
+{
+    QFile file(QString::fromStdString(path));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        throw std::runtime_error("cannot open " + path + " for writing");
+    Writer writer(file);
+    write(writer);
+    bool const failed = writer.hasError();
+    file.close();
+    if (failed || file.error() != QFileDevice::NoError)
+        throw std::runtime_error("writing " + path + " failed");
+}
+
+void plane_to_xml(PlaneHandle const &handle, std::string const &path)
+{
+    PlaneXfl const *plane = handle.get();
+    // false: foils by name, plus one <foil>.dat per foil next to the XML (XflXmlWriter::writeWing)
+    write_xml_file<XmlPlaneWriter>(path, [&](XmlPlaneWriter &writer) { writer.writeXMLPlane(*plane, false); });
+}
+
+void plane_polar_to_xml(PlanePolarHandle const &handle, std::string const &path)
+{
+    PlanePolar const *polar = handle.get();
+    write_xml_file<XmlPlanePolarWriter>(path, [&](XmlPlanePolarWriter &writer) { writer.writeXMLWPolar(polar); });
+}
+
 PlanePolarHandle load_plane_polar(std::string const &path, PlaneHandle const &plane_handle,
                                   std::optional<std::string> const &name)
 {
@@ -189,6 +218,10 @@ void bind_planes(nb::module_ &m)
                     nb::arg("thick_surfaces") = false,
                     "Read a plane with the existing XML reader and build its triangular mesh. The foils it "
                     "references must already exist.")
+        .def("to_xml", &plane_to_xml, nb::arg("path"),
+             "Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; "
+             "the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files. "
+             "Hinges are not part of either file, use save_project to keep them.")
         .def_prop_ro("name", [](PlaneHandle const &h) { return h.get()->name(); })
         .def_prop_ro("thick_surfaces", [](PlaneHandle const &h) { return h.thick_surfaces; })
         .def_prop_ro("projected_span", [](PlaneHandle const &h) { return h.get()->projectedSpan(); })
@@ -215,6 +248,8 @@ void bind_planes(nb::module_ &m)
         .def_static("from_xml", &load_plane_polar, nb::arg("path"), nb::arg("plane"), nb::arg("name") = nb::none(),
                     "Read an analysis definition with the existing XML reader and attach it to the plane "
                     "(the plane name in the file is ignored).")
+        .def("to_xml", &plane_polar_to_xml, nb::arg("path"),
+             "Write the analysis definition with the existing XML writer (as the GUI's export).")
         .def_prop_ro("name", [](PlanePolarHandle const &h) { return h.get()->name(); })
         .def_prop_ro("plane_name", [](PlanePolarHandle const &h) { return h.get()->planeName(); })
         .def_prop_ro("type", [](PlanePolarHandle const &h) { return int(h.get()->type()) + 1; },

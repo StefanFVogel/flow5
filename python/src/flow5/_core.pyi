@@ -316,6 +316,11 @@ class Plane:
         Read a plane with the existing XML reader and build its triangular mesh. The foils it references must already exist.
         """
 
+    def to_xml(self, path: str) -> None:
+        """
+        Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files. Hinges are not part of either file, use save_project to keep them.
+        """
+
     @property
     def name(self) -> str: ...
 
@@ -363,6 +368,11 @@ class PlanePolar:
     def from_xml(path: str, plane: Plane, name: str | None = None) -> PlanePolar:
         """
         Read an analysis definition with the existing XML reader and attach it to the plane (the plane name in the file is ignored).
+        """
+
+    def to_xml(self, path: str) -> None:
+        """
+        Write the analysis definition with the existing XML writer (as the GUI's export).
         """
 
     @property
@@ -768,6 +778,33 @@ def modal_response(stability: StabilityResult, mode: int, dt: float, steps: int)
 def mode_position(stability: StabilityResult, mode: int, t: float) -> list[float]:
     """
     Position and orientation (x, y, z [m], rx, ry, rz [rad]) for the animation of a mode at time t [s].
+    """
+
+class ProjectContents:
+    """Handles to the objects of a loaded project."""
+
+    @property
+    def foils(self) -> list[Foil]: ...
+
+    @property
+    def polars(self) -> list[Polar]: ...
+
+    @property
+    def planes(self) -> list[Plane]:
+        """Planes built from wings (STL planes are skipped)."""
+
+    @property
+    def plane_polars(self) -> list[PlanePolar]:
+        """Polars of these planes (external polars skipped)."""
+
+def save_project(path: str) -> None:
+    """
+    Save all objects (foils with hinges, polars, planes, plane polars with flap settings and results) to a flow5 project file (.fl5), as the GUI does. The core writer reports only a file that cannot be opened, not later write errors.
+    """
+
+def load_project(path: str, thick_surfaces: bool = False) -> ProjectContents:
+    """
+    Replace the database by the objects of a .fl5 project (like reset(): existing handles become invalid). All planes are meshed with thin or thick surfaces as with Plane.from_xml, so only the polars of that mesh type run. A failed load leaves an empty database; the core reader does not detect every truncated file.
     """
 
 def reset() -> None:

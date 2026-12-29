@@ -24,6 +24,7 @@
 #include <xfoil_params.h>
 #include <xfoiltask.h>
 
+#include "foil_handles.h"
 #include "session.h"
 #include "stability_result.h"
 
@@ -40,38 +41,6 @@ constexpr int MAX_NACA_DIGITS = 99999;
 constexpr int MAX_POINTS_PER_RUN = 1000;
 
 using Array2d = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
-
-struct FoilHandle
-{
-    std::string name;
-    std::uint64_t session;
-
-    Foil *get() const
-    {
-        ensure_idle();
-        Foil *foil = session == g_session ? Objects2d::foil(name) : nullptr;
-        if (!foil)
-            throw std::runtime_error("foil '" + name + "' no longer exists (deleted or session reset)");
-        return foil;
-    }
-};
-
-struct PolarHandle
-{
-    std::string foil_name;
-    std::string name;
-    std::uint64_t session;
-
-    Polar *get() const
-    {
-        ensure_idle();
-        Polar *polar = session == g_session ? Objects2d::polar(foil_name, name) : nullptr;
-        if (!polar)
-            throw std::runtime_error("polar '" + name + "' of foil '" + foil_name +
-                                     "' no longer exists (deleted or session reset)");
-        return polar;
-    }
-};
 
 FoilHandle store_foil(Foil *foil, std::string const &name)
 {
@@ -309,14 +278,14 @@ std::string run_xfoil(PolarHandle const &polar_handle, std::vector<AlphaRange> c
     return task->log();
 }
 
-void reset_session()
+} // namespace
+
+void flow5py::reset_session()
 {
     ensure_idle();
     globals::deleteObjects();
     ++g_session;
 }
-
-} // namespace
 
 NB_MODULE(_core, m)
 {
@@ -378,5 +347,6 @@ NB_MODULE(_core, m)
     bind_planes(m);
     bind_analysis(m);
     bind_stability(m);
+    bind_project(m);
     m.def("reset", &reset_session, "Delete all objects in the database; existing handles become invalid.");
 }
