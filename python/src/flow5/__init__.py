@@ -3,9 +3,31 @@
 import atexit
 import logging
 
-from flow5._core import Foil, Polar, foil_names, reset, run_xfoil
+from flow5._core import (
+    Foil,
+    Plane,
+    PlaneOpp,
+    PlanePolar,
+    Polar,
+    foil_names,
+    plane_names,
+    reset,
+    run_plane,
+    run_xfoil,
+)
 
-__all__ = ["Foil", "Polar", "foil_names", "reset", "run_xfoil"]
+__all__ = [
+    "Foil",
+    "Plane",
+    "PlaneOpp",
+    "PlanePolar",
+    "Polar",
+    "foil_names",
+    "plane_names",
+    "reset",
+    "run_plane",
+    "run_xfoil",
+]
 
 logger = logging.getLogger(__name__)
 
