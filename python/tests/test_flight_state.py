@@ -1,5 +1,7 @@
 """Flight states (#5): trim inverse over type 7 and time responses (#8), checked against FlyingWingFlaps and numpy."""
 
+import math
+
 import numpy as np
 import pytest
 from test_analysis import PITCH, ROLL, printed_tolerance
@@ -95,6 +97,7 @@ def test_trim_inverse_finds_the_reference_control(
     # the targets are printed with 3-4 digits; d(target)/d(control) makes that a few 1e-3 in the control
     assert state.control == pytest.approx(REFERENCE_CONTROL, abs=5e-3)
     assert target.of(state.point) == pytest.approx(target.value, rel=1e-3)
+    assert state.target_error == pytest.approx(target.of(state.point) - target.value, abs=1e-12)
     assert state.point.cm == pytest.approx(0.0, abs=1e-6)
 
 
@@ -107,6 +110,35 @@ def test_trim_reports_unreachable_targets(setup: tuple[flow5.Plane, flow5.PlaneP
     t1 = flow5.create_polar(plane, flow5.FixedSpeedPolar(velocity=10.0), "T1")
     with pytest.raises(ValueError, match="type 7"):
         flow5.trim(plane, t1, flow5.Velocity(8.0), TRIM_BRACKET)
+
+
+@pytest.mark.parametrize(
+    ("target", "bracket", "tolerance", "max_iterations", "message"),
+    [
+        (flow5.Velocity(math.nan), TRIM_BRACKET, 1e-3, 60, "finite"),
+        (flow5.Velocity(8.0), (-6.0, math.inf), 1e-3, 60, "finite"),
+        (flow5.Velocity(8.0), TRIM_BRACKET, 0.0, 60, "tolerance must be > 0"),
+        (flow5.Velocity(8.0), TRIM_BRACKET, 1e-3, 0, "max_iterations >= 1"),
+        (flow5.Velocity(8.0), (-3.0, -3.0), 1e-3, 60, "two different"),
+    ],
+    ids=["nan-target", "inf-bracket", "zero-tolerance", "no-iterations", "empty-bracket"],
+)
+def test_trim_rejects_invalid_inputs(
+    setup: tuple[flow5.Plane, flow5.PlanePolar],
+    target: TrimTarget,
+    bracket: tuple[float, float],
+    tolerance: float,
+    max_iterations: int,
+    message: str,
+) -> None:
+    plane, polar = setup
+    with pytest.raises(ValueError, match=message):
+        flow5.TrimSolver(plane, polar).solve(target, bracket, tolerance, max_iterations)
+    assert polar.data()["CL"].size == 0
+
+
+def test_trimmed_state_has_no_target_error(trimmed: flow5.FlightState) -> None:
+    assert trimmed.target_error is None
 
 
 def test_forced_response_equals_rk4_of_the_state_matrices(trimmed: flow5.FlightState) -> None:

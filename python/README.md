@@ -123,7 +123,7 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 - Höchstens 1000 Anstellwinkel pro `run_xfoil`; `step` wird wie im Kern als Betrag verwendet.
 - Rümpfe nur aus XML. Höchstens 200 Punkte pro Lauf, Werte der Laufvariablen mindestens 1e-3 auseinander.
 - T6 dreht das Mesh um α, der Nachlauf bleibt in x-Richtung (`PlaneTask::T6Loop`). Bei α ≠ 0 weicht T6 daher etwas von T1 ab (Referenzfall: 0,3 % in CL bei α = 6°); bei α = 0 sind beide gleich.
-- Interpolierter viskoser Widerstand ignoriert Klappenausschläge (#9); `create_polar` warnt dann. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
+- Interpolierter viskoser Widerstand ignoriert Klappenausschläge (#9); `create_polar` warnt dann. Bei T6 und T7 übergibt der Kern auch dem „on the fly“ berechneten viskosen Widerstand die gespeicherten Klappenwerte (bei T7 die Verstärkungen, bei T6 null) statt der tatsächlichen Ausschläge (`PlaneTask`, #9); `create_polar` warnt auch dann. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
 - Die Referenzmaße der Polare kommen unverändert aus dem XML (wie in `PlaneRun4`), sie werden nicht aus dem Flugzeug neu berechnet.
 - `PlaneRun4`s Polar-XML enthält Klappenwinkel im Format `<Flaps>`, das der Reader nicht kennt; der Lauf ist daher ohne Klappen (#9).
 

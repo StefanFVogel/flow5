@@ -53,9 +53,10 @@ PlaneHandle load_plane(std::string const &path, std::optional<std::string> const
     if (plane_name.empty() || Objects3d::plane(plane_name))
         throw std::invalid_argument(plane_name.empty() ? "plane name must not be empty"
                                                        : "a plane named '" + plane_name + "' already exists");
+    plane->setName(plane_name);
+    ensure_unique_wing_names(plane.get());
     ensure_foils_exist(plane.get());
 
-    plane->setName(plane_name);
     return store_plane(plane.release(), thick_surfaces);
 }
 

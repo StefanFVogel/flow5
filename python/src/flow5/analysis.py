@@ -145,6 +145,28 @@ def _range(value: Range, what: str) -> tuple[float, float]:
     return _finite(low, what), _finite(high, what)
 
 
+def _positive_range(value: Range, what: str) -> tuple[float, float]:
+    low, high = _range(value, what)
+    if min(low, high) <= 0.0:
+        raise ValueError(f"{what} range must be > 0, got ({low}, {high})")
+    return low, high
+
+
+def _warn_viscous_drag_with_flaps(drag: ViscousDrag, deflected: bool, polar_type: int) -> None:
+    if not deflected or drag == ViscousDrag.NONE:
+        return
+    if drag == ViscousDrag.INTERPOLATED:
+        message = "interpolated viscous drag ignores flap deflections (#9); use ViscousDrag.ON_THE_FLY"
+    elif polar_type in (ControlPolar.TYPE, StabilityPolar.TYPE):
+        message = (
+            f"on-the-fly viscous drag of type {polar_type} polars uses the stored flap settings, not the actual "
+            "deflections (#9); the viscous drag of deflected flaps is not reliable"
+        )
+    else:
+        return
+    warnings.warn(message, stacklevel=4)
+
+
 @dataclass(frozen=True, kw_only=True)
 class PlanePolarSpec:
     """Options shared by all plane polar types (SI units, angles in deg).
@@ -216,11 +238,7 @@ class _FixedFlapsPolar(PlanePolarSpec):
     def to_core(self, plane: Plane, flaps: FlapIndex) -> PolarInput:
         record = super().to_core(plane, flaps)
         record.flap_angles = flaps.per_wing(self.flaps)
-        if self.viscous_drag == ViscousDrag.INTERPOLATED and any(self.flaps.values()):
-            warnings.warn(
-                "interpolated viscous drag ignores flap deflections (#9); use ViscousDrag.ON_THE_FLY",
-                stacklevel=3,
-            )
+        _warn_viscous_drag_with_flaps(self.viscous_drag, any(self.flaps.values()), self.TYPE)
         return record
 
 
@@ -320,20 +338,22 @@ class ControlPolar(PlanePolarSpec):
 
     def to_core(self, plane: Plane, flaps: FlapIndex) -> PolarInput:
         record = super().to_core(plane, flaps)
-        record.operating_ranges = [
-            _range(r, name)
-            for r, name in ((self.velocity, "velocity"), (self.alpha, "alpha"), (self.beta, "beta"), (self.phi, "phi"))
+        record.operating_ranges = [_positive_range(self.velocity, "velocity")] + [
+            _range(r, name) for r, name in ((self.alpha, "alpha"), (self.beta, "beta"), (self.phi, "phi"))
         ]
         record.inertia_ranges = self._inertia_ranges(plane)
         record.angle_ranges = self._angle_ranges(plane, flaps)
+        deflected = any(low or high for low, high in self.flaps.values())
+        _warn_viscous_drag_with_flaps(self.viscous_drag, deflected, self.TYPE)
         return record
 
     def _inertia_ranges(self, plane: Plane) -> list[tuple[float, float]]:
         mass, (x, _, z) = (
             (plane.total_mass, plane.cog) if self.inertia is None else (self.inertia.mass, self.inertia.cog)
         )
-        defaults = ((self.mass, mass, "mass"), (self.cog_x, x, "cog_x"), (self.cog_z, z, "cog_z"))
-        return [_range(given, name) if given is not None else (value, value) for given, value, name in defaults]
+        mass_range = (mass, mass) if self.mass is None else _positive_range(self.mass, "mass")
+        cog = ((self.cog_x, x, "cog_x"), (self.cog_z, z, "cog_z"))
+        return [mass_range] + [_range(given, name) if given is not None else (value, value) for given, value, name in cog]
 
     def _angle_ranges(self, plane: Plane, flaps: FlapIndex) -> list[list[tuple[float, float]]]:
         unknown = set(self.tilt) - set(plane.wing_names)
@@ -371,6 +391,7 @@ class StabilityPolar(PlanePolarSpec):
         gains = self.flap_gains.gains if isinstance(self.flap_gains, Mix) else self.flap_gains
         record.flap_angles = flaps.per_wing(gains)
         record.avl_controls = [(mix.name, flaps.plane_wide(mix.gains)) for mix in self.controls]
+        _warn_viscous_drag_with_flaps(self.viscous_drag, any(gains.values()), self.TYPE)
         return record
 
 

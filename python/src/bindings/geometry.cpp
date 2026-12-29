@@ -196,6 +196,7 @@ PlaneHandle build_plane(std::string const &name, std::vector<WingInput> const &w
     }
     for (PointMassInput const &pm : point_masses)
         plane->appendPointMass(point_mass(pm));
+    ensure_unique_wing_names(plane.get());
     ensure_foils_exist(plane.get());
     return store_plane(plane.release(), thick_surfaces);
 }

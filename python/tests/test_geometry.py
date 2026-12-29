@@ -1,10 +1,12 @@
 """Plane geometry built in Python (#5): FlyingWingFlaps without XML, checked against the XML variant and C++."""
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
 from test_plane_run import (
+    DATA,
     ELEVON_ANGLES,
     FLYING_WING_ALPHAS,
     FLYING_WING_REFERENCE_DECIMALS,
@@ -129,6 +131,20 @@ def test_build_plane_rejects_missing_foils_and_duplicates() -> None:
         build_flying_wing(FLYING_WING_NAME)
     with pytest.raises(ValueError, match="1 to"):
         flow5.build_plane("empty", [])
+
+
+def test_wing_names_must_be_unique(tmp_path: Path) -> None:
+    make_flying_wing()
+    with pytest.raises(ValueError, match="two wings named 'Main wing'"):
+        flow5.build_plane("twin", [flying_wing_spec(), flying_wing_spec()])
+
+    xml = (DATA / "flying_wing_elevons.xml").read_text(encoding="utf-8")
+    start, end = xml.index("<wing>"), xml.index("</wing>") + len("</wing>")
+    twin = tmp_path / "twin.xml"
+    twin.write_text(xml[:end] + xml[start:end] + xml[end:], encoding="utf-8")
+    with pytest.raises(ValueError, match="two wings named 'Main wing'"):
+        flow5.Plane.from_xml(str(twin), name="twin")
+    assert "twin" not in flow5.plane_names()
 
 
 def fin_spec(foil: str = ROOT_FOIL, tip_y: float = 0.15) -> flow5.WingSpec:

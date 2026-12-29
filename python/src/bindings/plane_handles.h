@@ -53,6 +53,17 @@ struct PlanePolarHandle
     }
 };
 
+/** Flap names are "<wing>_flap_<n>", so they are unique exactly when the wing names are. */
+inline void ensure_unique_wing_names(PlaneXfl const *plane)
+{
+    for (int iw = 0; iw < plane->nWings(); ++iw)
+        for (int jw = iw + 1; jw < plane->nWings(); ++jw)
+            if (plane->wingAt(iw)->name() == plane->wingAt(jw)->name())
+                throw std::invalid_argument("plane '" + plane->name() + "' has two wings named '" +
+                                            plane->wingAt(iw)->name() + "'; flap names (<wing>_flap_<n>) "
+                                            "would be ambiguous");
+}
+
 inline void ensure_foils_exist(PlaneXfl const *plane)
 {
     for (int iw = 0; iw < plane->nWings(); ++iw)
