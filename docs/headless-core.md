@@ -85,7 +85,7 @@ Frage: Rufen alle Funktionen, die die GUI anbietet, nur den Kern auf – oder st
 | **Zeitantwort auf Steuereingaben** („Forced response“: RK4-Integration der Zustandsmatrix mit AVL-Control-Historie, d. h. **Klappenausschlag über Zeit**) sowie Antwort auf Anfangsbedingungen | `modules/xplane/controls/stabtimectrls.cpp` (`StabTimeCtrls::fillTimeCurve`, ab Z. 854) | **hoch** für den Nurflügel-Anwendungsfall (Elevon-Eingabe → Flugdynamik) → in die Library verschieben |
 | Modale Zeitantwort (Eigenmode als Zeitverlauf, analytisch aus Eigenwert/-vektor) | `modules/xplane/controls/stab3dctrls.cpp` (`getPosition`, Z. 396–441) | mittel – Animation; trivial in Python nachbaubar, besser aber im Kern |
 | Stromlinien-Integration | `modules/xplane/analysis/streamlinemaker.cpp` (Integration in der App, Geschwindigkeit aus dem Kern) | niedrig – Visualisierung |
-| XML-Skript-/Batch-Ausführung | `modules/script/` (`XflScriptExec`, `XflScriptReader`, `XflExecutor`; QtCore/QtConcurrent) | mittel – nur nötig, wenn die CLI bestehende XML-Skripte 1:1 ausführen soll |
+| XML-Skript-/Batch-Ausführung | `modules/script/` (`XflScriptExec`, `XflScriptReader`, `XflExecutor`; QtCore/QtConcurrent) | keine – XML wird nicht erweitert, Skript-Ausführung bleibt in der App (Entscheidung in #1) |
 | Partikelschwarm-Optimierer | `interfaces/optim/particle.*` | niedrig – Optimierung besser in Python |
 | Vorlagen-Geometrien (Zylinder-Rumpf, elliptischer Flügel) | `PlaneXflDlg::onInsertSTLCylinderFuse()`, `onInsertEllipticWing()` | niedrig – Komfortfunktionen |
 | Referenzkurven (elliptische/Bell-Auftriebsverteilung) | `modules/xplane/xplane.cpp` Z. 805–855 | niedrig – nur Anzeige |
@@ -98,6 +98,7 @@ Frage: Rufen alle Funktionen, die die GUI anbietet, nur den Kern auf – oder st
 
 ## Bewertung „verschieben ja/nein“
 
-- **Verschieben (vor/während #5):** Zeitantwort (forced response / Anfangsbedingungen, RK4) – zentral für Klappen-Flugdynamik am Nurflügel. Modale Zeitantwort gleich mit.
-- **Optional:** XML-Skript-Ausführung (falls CLI-Kompatibilität mit bestehenden Skripten gewünscht).
-- **Nicht verschieben:** Stromlinien, Optimierer, Vorlagen-Geometrien, Referenzkurven, Darstellung.
+- **Verschieben (vor/während #5):** Zeitantwort (forced response / Anfangsbedingungen, RK4) – zentral für Klappen-Flugdynamik am Nurflügel. Modale Zeitantwort gleich mit (#8).
+- **Nicht verschieben:** XML-Skript-Ausführung, Stromlinien, Optimierer, Vorlagen-Geometrien, Referenzkurven, Darstellung.
+
+**XML-Schnittstelle (Entscheidung 2026-12-29, #1):** Python ist die primäre Schnittstelle. XML bleibt unverändert nutzbar (Import/Export über die vorhandenen Reader/Writer, Skript-Ausführung in der App), wird aber nicht erweitert.

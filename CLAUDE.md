@@ -7,6 +7,12 @@
 
 C++/Qt-Projekt (`flow5.pro`, Module `flow5-app`, `flow5-lib`, `flow5-io-lib`, `XFoil-lib`, `API_examples`).
 
+### Schnittstellen-Strategie (Epic #1)
+
+- **Python ist die primäre Automatisierungs-Schnittstelle** (Bindings auf `flow5-lib`/`flow5-io-lib`, darauf CLI und MCP-Server).
+- **XML-Schnittstelle: beibehalten, nicht erweitern.** Vorhandene Reader/Writer weiter nutzen; keine neuen XML-Elemente, keine Verlagerung der XML-Skript-Ausführung aus `flow5-app`. Neue Fähigkeiten nur über die Python-API.
+- Kern-Änderungen klein halten (Upstream `techwinder/flow5` bleibt mergebar). Headless-Build: `tools/headless/`, Analyse: `docs/headless-core.md`.
+
 ### Dev-Standards
 
 - Eingebunden als Git-Submodule unter `standards/` (`StefanFVogel/dev-standards`, Branch `main`).
