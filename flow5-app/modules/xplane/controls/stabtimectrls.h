@@ -36,7 +36,6 @@
 #include <interfaces/graphs/graph/graph.h>
 #include <interfaces/graphs/containers/splinedgraphwt.h>
 #include <interfaces/widgets/customwts/floatedit.h>
-#include <api/stabtimeresponse.h>
 
 class XPlane;
 class FloatEdit;
@@ -46,6 +45,11 @@ class PlanePolar;
 
 class CPTableView;
 class ActionItemModel;
+
+namespace stability
+{
+    struct ControlHistory;
+}
 
 class StabTimeCtrls : public QFrame
 {

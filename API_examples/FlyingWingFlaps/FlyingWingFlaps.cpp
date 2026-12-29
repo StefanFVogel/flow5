@@ -449,6 +449,12 @@ int main()
     // ------------------------------------------------------------------------
     // 3. Time response of a trimmed condition (issue #8): elevon input -> response,
     //    core functions compared with the former GUI code (legacytimeresponse.h)
+    //    Not covered here: the connection of the GUI (StabTimeCtrls, Stab3dCtrls), the
+    //    stop on divergence and the singular modal matrix; this reference case is stable
+    //    enough and its modal matrix is regular.
+    //    The deviation is required to be exactly 0: same expressions in the same order,
+    //    same compiler. On other platforms (e.g. arm64, where the compiler may contract
+    //    to FMA instructions differently in the two copies) it may differ in the last bits.
     // ------------------------------------------------------------------------
     std::cout << "\nTime response (flow5-lib, stability::...) vs former GUI code\n";
     PlaneOpp const *pTrim = nullptr;
