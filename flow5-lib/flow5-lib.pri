@@ -117,6 +117,7 @@ HEADERS += \
     api/spline.h \
     api/splinefoil.h \
     api/stabderivatives.h \
+    api/stabtimeresponse.h \
     api/stream2d.h \
     api/surface.h \
     api/t8opp.h \
@@ -206,6 +207,7 @@ SOURCES += \
     objects3d/analysis3d/polar3d.cpp \
     objects3d/analysis3d/spandistribs.cpp \
     objects3d/analysis3d/stabderivatives.cpp \
+    objects3d/analysis3d/stabtimeresponse.cpp \
     objects3d/analysis3d/wingopp.cpp \
     objects3d/globals/objects_global.cpp \
     objects3d/objects3d.cpp \
