@@ -4,7 +4,7 @@ Ergebnis von Issue #2 (Teil von Epic #1). Stand: flow5 v7.60, 2026-12-29.
 
 ## Ergebnis in Kürze
 
-**Der Rechenkern ist bereits vollständig von der GUI getrennt.** Eine Trennung muss nicht durchgeführt werden.
+**Die Kern-Libraries sind GUI-frei und headless lauffähig. Die Trennung ist aber nicht vollständig:** einige Rechenfunktionen, die die GUI anbietet, sind nur in `flow5-app` implementiert (siehe [GUI-Funktionen → Kern](#prüfung-gui-funktionen--kern)). Eine große Trennungsarbeit ist nicht nötig, aber gezielte Verlagerungen einzelner Funktionen.
 
 - `XFoil-lib`, `flow5-lib` und `flow5-io-lib` bauen und laufen ohne GUI, ohne Display und ohne `QT_QPA_PLATFORM`.
 - Alle 8 `API_examples` bauen und laufen headless mit Exit-Code 0 – inklusive `PlaneRun1` mit Klappen.
@@ -61,17 +61,43 @@ Für Python-Wheels müssen OpenBLAS, gmsh, OCCT (≈20 TK-Libs) und Qt6Core mitg
 
 **Folgerung für den MCP-Server (#7):** parallele, voneinander unabhängige Sitzungen nur über **getrennte Prozesse** (Worker-Prozess pro Sitzung), nicht über Threads in einem Prozess.
 
-## Funktionen, die nur in `flow5-app` existieren
+## Prüfung: GUI-Funktionen → Kern
 
-| Funktion | Ort | Abhängigkeit | Für Python-API nötig? |
-|---|---|---|---|
-| XML-Skript-/Batch-Ausführung (`XflScriptExec`, `XflScriptReader`, `XflExecutor`) | `flow5-app/modules/script/` | QtCore + QtConcurrent, Vorwärtsreferenz auf `MainFrame` | **Nein** – Python orchestriert direkt über die API. Für CLI-Kompatibilität mit vorhandenen XML-Skripten ggf. später in eine Library verschieben (eigenes Issue). |
-| Batch-Dialoge (2D/3D) | `modules/xdirect/analysis/batch*`, `modules/xplane/analysis/batch*` | Widgets | Nein (Logik über API nachbaubar). |
-| Partikelschwarm-Optimierer | `flow5-app/interfaces/optim/particle.*` | – | Optional; Optimierung ist in Python (scipy u. a.) ohnehin besser aufgehoben. |
-| Darstellung/Graphen/OpenGL, SVG-Export | `interfaces/opengl`, `graphs`, `core/xflsvgwriter` | Widgets/OpenGL | Nein. |
+Frage: Rufen alle Funktionen, die die GUI anbietet, nur den Kern auf – oder steckt Rechenlogik in `flow5-app`?
 
-Offen für #3: wie Klappen-Trimmung und Control-Polaren (T6/T7) im Kern abgebildet sind – das betrifft keine GUI-Trennung, sondern die API-Abdeckung.
+**Methode (heuristisch, kein vollständiger Code-Review):** `flow5-app` hat 299 `.cpp`-Dateien / ~167 000 Zeilen. Geprüft wurden (1) Dateien ohne Widget-Code, (2) Dateien nach Dichte mathematischer Funktionen und Schleifen, (3) Funktionsdefinitionen mit Rechen-Namen (`compute*`, `calc*`, `solve*`, `interpolat*`, `trim*`, `eigen*` …), (4) gezielt die Bereiche Stabilität/Zeitantwort, Strömungsfeld, Profil-Editoren, Trägheit, Flugzeug-Editor, Skript/Batch. Testcode (`flow5-app/test/`) und OpenGL-Demos ausgenommen.
+
+### Befund: delegiert an den Kern (OK)
+
+| Bereich | Beleg |
+|---|---|
+| Profil-Editoren (Klappe, Wölbung/Dicke, TE-Spalt, LE, Normalisieren, Repaneling, Interpolation, Skalieren, XFoil-Paneling) | rufen `Foil::setTEFlapData/setLEFlapData`, `foil::normalize/deRotate/setTEGap/interpolateFoils/scaleFoil`, `XFoil::pangen` – keine eigene Mathematik (`interfaces/editors/foiledit/`) |
+| Flügel-Geometrie | `WingXflDlg::computeGeometry()` → `WingXfl::computeGeometry()/createSurfaces()` |
+| Trägheit/Masse/Schwerpunkt | Dialoge zeigen nur `totalMass()`, `CoG_t()` aus dem Kern an |
+| Geschwindigkeitsfeld (Vektoren) | `gl3dXPlaneView::compute*VelocityVectors` → `P3/P4Analysis::getVelocityVector`; App macht nur die Thread-Aufteilung |
+| Eigenwerte/Eigenvektoren (Stabilität T7) | im Kern (`PlaneOpp`), App stellt dar |
+| AVL-Export | `WingXfl::exportToAVL()` im Kern; App nur Dateidialog |
+
+### Befund: Rechenlogik nur in der App (Lücken)
+
+| Funktion | Ort | Relevanz |
+|---|---|---|
+| **Zeitantwort auf Steuereingaben** („Forced response“: RK4-Integration der Zustandsmatrix mit AVL-Control-Historie, d. h. **Klappenausschlag über Zeit**) sowie Antwort auf Anfangsbedingungen | `modules/xplane/controls/stabtimectrls.cpp` (`StabTimeCtrls::fillTimeCurve`, ab Z. 854) | **hoch** für den Nurflügel-Anwendungsfall (Elevon-Eingabe → Flugdynamik) → in die Library verschieben |
+| Modale Zeitantwort (Eigenmode als Zeitverlauf, analytisch aus Eigenwert/-vektor) | `modules/xplane/controls/stab3dctrls.cpp` (`getPosition`, Z. 396–441) | mittel – Animation; trivial in Python nachbaubar, besser aber im Kern |
+| Stromlinien-Integration | `modules/xplane/analysis/streamlinemaker.cpp` (Integration in der App, Geschwindigkeit aus dem Kern) | niedrig – Visualisierung |
+| XML-Skript-/Batch-Ausführung | `modules/script/` (`XflScriptExec`, `XflScriptReader`, `XflExecutor`; QtCore/QtConcurrent) | mittel – nur nötig, wenn die CLI bestehende XML-Skripte 1:1 ausführen soll |
+| Partikelschwarm-Optimierer | `interfaces/optim/particle.*` | niedrig – Optimierung besser in Python |
+| Vorlagen-Geometrien (Zylinder-Rumpf, elliptischer Flügel) | `PlaneXflDlg::onInsertSTLCylinderFuse()`, `onInsertEllipticWing()` | niedrig – Komfortfunktionen |
+| Referenzkurven (elliptische/Bell-Auftriebsverteilung) | `modules/xplane/xplane.cpp` Z. 805–855 | niedrig – nur Anzeige |
+| Kurvenaufbereitung, SVG-Export, Darstellung | `interfaces/graphs`, `core/xflsvgwriter`, `interfaces/opengl` | keine – Darstellung |
+
+### Grenzen der Prüfung
+
+- Heuristisch: Rechenlogik ohne mathematische Funktionsaufrufe oder mit unauffälligen Namen kann übersehen sein. `xplane.cpp` (6 800 Z.), `xdirect.cpp` (4 500 Z.) und das Modul `xsail` (Segel/Boote, nicht im Fokus) wurden nur stichprobenartig gelesen.
+- Belastbar wird die Aussage erst mit der **Abdeckungs-Matrix „GUI-Funktion → Python-API“** aus #5: jede Menü-/Dialogfunktion wird dort einem Kern-Aufruf zugeordnet oder als Lücke markiert.
 
 ## Bewertung „verschieben ja/nein“
 
-Für den Weg Python-Bindings → Python-API → CLI/MCP muss **nichts** aus der App in die Libraries verschoben werden. Einziger Kandidat für später: die XML-Skript-Ausführung, falls die CLI bestehende flow5-XML-Skripte 1:1 ausführen soll.
+- **Verschieben (vor/während #5):** Zeitantwort (forced response / Anfangsbedingungen, RK4) – zentral für Klappen-Flugdynamik am Nurflügel. Modale Zeitantwort gleich mit.
+- **Optional:** XML-Skript-Ausführung (falls CLI-Kompatibilität mit bestehenden Skripten gewünscht).
+- **Nicht verschieben:** Stromlinien, Optimierer, Vorlagen-Geometrien, Referenzkurven, Darstellung.
