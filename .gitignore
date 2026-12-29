@@ -62,3 +62,7 @@ package-lock.json
 .idea/
 __pycache__/
 .env
+
+# Headless build output (tools/headless/build.sh)
+build-headless/
+build-headless*.log
