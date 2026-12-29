@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE flow5>
+<!-- Type 1 polar of API_examples/FlyingWingFlaps (#3): 15 m/s, Tri-Uniform, thin surfaces, inviscid,
+     projected reference dimensions of flying_wing_elevons.xml, plane inertia. Fields not set in the
+     C++ example are omitted so that the reader keeps the core defaults. The flap angles are set
+     through the Python API. -->
+<xflPlanePolar version="1.0">
+    <Units>
+        <length_unit_to_meter>1</length_unit_to_meter>
+        <area_unit_to_m2>1</area_unit_to_m2>
+        <mass_unit_to_kg>1</mass_unit_to_kg>
+        <speed_unit_to_ms>1</speed_unit_to_ms>
+        <inertia_unit_to_kgm2>1</inertia_unit_to_kgm2>
+    </Units>
+    <Polar>
+        <Polar_Name>T1-15 m/s elevons</Polar_Name>
+        <Plane_Name>Flying wing elevons</Plane_Name>
+        <Type>FIXEDSPEEDPOLAR</Type>
+        <Method>TRIUNIFORM</Method>
+        <Thin_Surfaces>true</Thin_Surfaces>
+        <Reference_Dimensions>
+            <Reference_Dimensions>PROJECTED</Reference_Dimensions>
+            <Reference_Area>0.45</Reference_Area>
+            <Reference_Span_Length>2.0</Reference_Span_Length>
+            <Reference_Chord_Length>0.2333333333333333</Reference_Chord_Length>
+        </Reference_Dimensions>
+        <Viscous_Analysis>
+            <Is_Viscous_Analysis>false</Is_Viscous_Analysis>
+        </Viscous_Analysis>
+        <Use_plane_inertia>true</Use_plane_inertia>
+        <Fixed_Velocity>15</Fixed_Velocity>
+    </Polar>
+</xflPlanePolar>

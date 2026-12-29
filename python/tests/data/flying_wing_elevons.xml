@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE flow5>
+<!-- Swept flying wing with two elevons: same geometry and masses as API_examples/FlyingWingFlaps (#3).
+     The foils are created through the Python API; "NACA 0010 elevon" carries the hinge at 75 % chord,
+     so only the outer panels (kink..tip) have a flap. -->
+<xflplane version="1.0">
+    <Units>
+        <length_unit_to_meter>1</length_unit_to_meter>
+        <area_unit_to_m2>1</area_unit_to_m2>
+        <mass_unit_to_kg>1</mass_unit_to_kg>
+        <speed_unit_to_ms>1</speed_unit_to_ms>
+        <inertia_unit_to_kgm2>1</inertia_unit_to_kgm2>
+    </Units>
+    <Plane>
+        <Name>Flying wing elevons</Name>
+        <Inertia>
+            <Point_Mass>
+                <Tag>Payload</Tag>
+                <Mass>0.45</Mass>
+                <coordinates>0.21, 0, 0</coordinates>
+            </Point_Mass>
+        </Inertia>
+        <wing>
+            <Name>Main wing</Name>
+            <Type>MAINWING</Type>
+            <Position>0, 0, 0</Position>
+            <Tip_Strips>1</Tip_Strips>
+            <Rx_angle>0</Rx_angle>
+            <Ry_angle>0</Ry_angle>
+            <symmetric>true</symmetric>
+            <Two_Sided>true</Two_Sided>
+            <Inertia>
+                <Mass>0.40</Mass>
+            </Inertia>
+            <Sections>
+                <Section>
+                    <y_position>0.00</y_position>
+                    <Chord>0.30</Chord>
+                    <xOffset>0.00</xOffset>
+                    <Dihedral>0</Dihedral>
+                    <Twist>0</Twist>
+                    <x_number_of_panels>12</x_number_of_panels>
+                    <x_panel_distribution>TANH</x_panel_distribution>
+                    <y_number_of_panels>7</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 0010</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 0010</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position>0.40</y_position>
+                    <Chord>0.24</Chord>
+                    <xOffset>0.18</xOffset>
+                    <Dihedral>0</Dihedral>
+                    <Twist>-1</Twist>
+                    <x_number_of_panels>12</x_number_of_panels>
+                    <x_panel_distribution>TANH</x_panel_distribution>
+                    <y_number_of_panels>13</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 0010 elevon</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 0010 elevon</Right_Side_FoilName>
+                </Section>
+                <Section>
+                    <y_position>1.00</y_position>
+                    <Chord>0.15</Chord>
+                    <xOffset>0.45</xOffset>
+                    <Dihedral>0</Dihedral>
+                    <Twist>-4</Twist>
+                    <x_number_of_panels>12</x_number_of_panels>
+                    <x_panel_distribution>TANH</x_panel_distribution>
+                    <y_number_of_panels>13</y_number_of_panels>
+                    <y_panel_distribution>UNIFORM</y_panel_distribution>
+                    <Left_Side_FoilName>NACA 0010 elevon</Left_Side_FoilName>
+                    <Right_Side_FoilName>NACA 0010 elevon</Right_Side_FoilName>
+                </Section>
+            </Sections>
+        </wing>
+    </Plane>
+</xflplane>
