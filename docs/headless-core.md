@@ -39,6 +39,8 @@ tools/headless/run.sh tools/headless/run_examples.sh   # alle Beispiele headless
 
 (20 Kerne, Docker, Release-Build.)
 
+Seit #3 zusätzlich `FlyingWingFlaps` (Nurflügel mit Elevons, Klappen-Sweep und Trimmung, Regressionstest mit Exit-Code) – siehe [flaps.md](flaps.md).
+
 ## Abhängigkeiten (gemessen per `readelf -d`)
 
 | Library | Direkte Abhängigkeiten |
@@ -82,8 +84,8 @@ Frage: Rufen alle Funktionen, die die GUI anbietet, nur den Kern auf – oder st
 
 | Funktion | Ort | Relevanz |
 |---|---|---|
-| **Zeitantwort auf Steuereingaben** („Forced response“: RK4-Integration der Zustandsmatrix mit AVL-Control-Historie, d. h. **Klappenausschlag über Zeit**) sowie Antwort auf Anfangsbedingungen | `modules/xplane/controls/stabtimectrls.cpp` (`StabTimeCtrls::fillTimeCurve`, ab Z. 854) | **hoch** für den Nurflügel-Anwendungsfall (Elevon-Eingabe → Flugdynamik) → in die Library verschieben |
-| Modale Zeitantwort (Eigenmode als Zeitverlauf, analytisch aus Eigenwert/-vektor) | `modules/xplane/controls/stab3dctrls.cpp` (`getPosition`, Z. 396–441) | mittel – Animation; trivial in Python nachbaubar, besser aber im Kern |
+| ~~**Zeitantwort auf Steuereingaben** („Forced response“: RK4-Integration der Zustandsmatrix mit AVL-Control-Historie, d. h. **Klappenausschlag über Zeit**) sowie Antwort auf Anfangsbedingungen~~ | ~~`modules/xplane/controls/stabtimectrls.cpp`~~ | **erledigt (#8):** jetzt `stability::forcedResponse` / `initialConditionResponse` / `modalResponse` in `flow5-lib`, siehe [time-response.md](time-response.md). Anfangsbedingungen werden analytisch berechnet, nicht per RK4 |
+| ~~Modale Zeitantwort (Eigenmode als Zeitverlauf, analytisch aus Eigenwert/-vektor)~~ | ~~`modules/xplane/controls/stab3dctrls.cpp` (`getPosition`)~~ | **erledigt (#8):** jetzt `stability::modePosition` in `flow5-lib` |
 | Stromlinien-Integration | `modules/xplane/analysis/streamlinemaker.cpp` (Integration in der App, Geschwindigkeit aus dem Kern) | niedrig – Visualisierung |
 | XML-Skript-/Batch-Ausführung | `modules/script/` (`XflScriptExec`, `XflScriptReader`, `XflExecutor`; QtCore/QtConcurrent) | keine – XML wird nicht erweitert, Skript-Ausführung bleibt in der App (Entscheidung in #1) |
 | Partikelschwarm-Optimierer | `interfaces/optim/particle.*` | niedrig – Optimierung besser in Python |
@@ -98,7 +100,7 @@ Frage: Rufen alle Funktionen, die die GUI anbietet, nur den Kern auf – oder st
 
 ## Bewertung „verschieben ja/nein“
 
-- **Verschieben (vor/während #5):** Zeitantwort (forced response / Anfangsbedingungen, RK4) – zentral für Klappen-Flugdynamik am Nurflügel. Modale Zeitantwort gleich mit (#8).
+- **Verschieben (vor/während #5):** Zeitantwort (forced response / Anfangsbedingungen, RK4) – zentral für Klappen-Flugdynamik am Nurflügel. Modale Zeitantwort gleich mit (#8). → **erledigt**, siehe [time-response.md](time-response.md).
 - **Nicht verschieben:** XML-Skript-Ausführung, Stromlinien, Optimierer, Vorlagen-Geometrien, Referenzkurven, Darstellung.
 
 **XML-Schnittstelle (Entscheidung 2026-12-29, #1):** Python ist die primäre Schnittstelle. XML bleibt unverändert nutzbar (Import/Export über die vorhandenen Reader/Writer, Skript-Ausführung in der App), wird aber nicht erweitert.
