@@ -33,66 +33,63 @@
 #include <planeopp.h>
 
 
-namespace
+static bool isValidTimeStep(double dt, int nSteps)
 {
-    bool isValidTimeStep(double dt, int nSteps)
-    {
-        return std::isfinite(dt) && dt>0.0 && nSteps>=0 && nSteps<=stability::MAXTIMESTEPS;
-    }
+    return std::isfinite(dt) && dt>0.0 && nSteps>=0 && nSteps<=stability::MAXTIMESTEPS;
+}
 
-    /** dy/dt = A.y + B.u */
-    void slope(double const A[4][4], double const B[4], double const y[4], double u, double m[4])
+/** dy/dt = A.y + B.u */
+static void slope(double const A[4][4], double const B[4], double const y[4], double u, double m[4])
+{
+    for(int i=0; i<4; i++)
     {
-        for(int i=0; i<4; i++)
+        m[i] = A[i][0]*y[0] + A[i][1]*y[1] + A[i][2]*y[2] + A[i][3]*y[3];
+        m[i] += B[i] * u;
+    }
+}
+
+/**
+ * Free response from the initial state in, evaluated in the base of the eigenvectors.
+ * @param k 0 for the longitudinal, 1 for the lateral modes
+ */
+static bool perturbationResponse(PlaneOpp const &pOpp, int k, std::complex<double> const in[4],
+                                 double dt, int nSteps, stability::TimeResponse &response)
+{
+    std::complex<double> M[16];    // the modal matrix
+    std::complex<double> InvM[16]; // the inverse of the modal matrix
+    std::complex<double> q[4], q0[4], y[4]; // the part of each mode in the solution
+
+    // fill the modal matrix
+    for(int i=0; i<4; i++)
+    {
+        for(int j=0; j<4; j++)
         {
-            m[i] = A[i][0]*y[0] + A[i][1]*y[1] + A[i][2]*y[2] + A[i][3]*y[3];
-            m[i] += B[i] * u;
+            *(M+4*j+i) = pOpp.m_EigenVector[k*4+i][j];
         }
     }
 
-    /**
-     * Free response from the initial state in, evaluated in the base of the eigenvectors.
-     * @param k 0 for the longitudinal, 1 for the lateral modes
-     */
-    bool perturbationResponse(PlaneOpp const &pOpp, int k, std::complex<double> const in[4],
-                              double dt, int nSteps, stability::TimeResponse &response)
+    if(!matrix::invert44(M, InvM)) return false;
+
+    // calculate the modal coefficients at t=0
+    q0[0] = InvM[0] * in[0] + InvM[1] * in[1] + InvM[2] * in[2] + InvM[3] * in[3];
+    q0[1] = InvM[4] * in[0] + InvM[5] * in[1] + InvM[6] * in[2] + InvM[7] * in[3];
+    q0[2] = InvM[8] * in[0] + InvM[9] * in[1] + InvM[10]* in[2] + InvM[11]* in[3];
+    q0[3] = InvM[12]* in[0] + InvM[13]* in[1] + InvM[14]* in[2] + InvM[15]* in[3];
+
+    response.m_Time.reserve(nSteps);
+    response.m_State.reserve(nSteps);
+    for(int i=0; i<nSteps; i++)
     {
-        std::complex<double> M[16];    // the modal matrix
-        std::complex<double> InvM[16]; // the inverse of the modal matrix
-        std::complex<double> q[4], q0[4], y[4]; // the part of each mode in the solution
+        double t = i * dt;
+        for(int j=0; j<4; j++) q[j] = q0[j] * exp(pOpp.m_EigenValue[j+k*4]*t);
+        for(int j=0; j<4; j++) y[j] = *(M+4*j+0) * q[0] + *(M+4*j+1) * q[1] + *(M+4*j+2) * q[2] + *(M+4*j+3) * q[3];
+        if(std::abs(q[0])>stability::DIVERGENCELIMIT || std::abs(q[1])>stability::DIVERGENCELIMIT ||
+           std::abs(q[2])>stability::DIVERGENCELIMIT || std::abs(q[3])>stability::DIVERGENCELIMIT) break;
 
-        // fill the modal matrix
-        for (int i=0; i<4; i++)
-        {
-            for(int j=0; j<4; j++)
-            {
-                *(M+4*j+i) = pOpp.m_EigenVector[k*4+i][j];
-            }
-        }
-
-        if(!matrix::invert44(M, InvM)) return false;
-
-        // calculate the modal coefficients at t=0
-        q0[0] = InvM[0] * in[0] + InvM[1] * in[1] + InvM[2] * in[2] + InvM[3] * in[3];
-        q0[1] = InvM[4] * in[0] + InvM[5] * in[1] + InvM[6] * in[2] + InvM[7] * in[3];
-        q0[2] = InvM[8] * in[0] + InvM[9] * in[1] + InvM[10]* in[2] + InvM[11]* in[3];
-        q0[3] = InvM[12]* in[0] + InvM[13]* in[1] + InvM[14]* in[2] + InvM[15]* in[3];
-
-        response.m_Time.reserve(nSteps);
-        response.m_State.reserve(nSteps);
-        for(int i=0; i<nSteps; i++)
-        {
-            double t = i * dt;
-            for(int j=0; j<4; j++) q[j] = q0[j] * exp(pOpp.m_EigenValue[j+k*4]*t);
-            for(int j=0; j<4; j++) y[j] = *(M+4*j+0) * q[0] + *(M+4*j+1) * q[1] + *(M+4*j+2) * q[2] + *(M+4*j+3) * q[3];
-            if(std::abs(q[0])>stability::DIVERGENCELIMIT || std::abs(q[1])>stability::DIVERGENCELIMIT ||
-               std::abs(q[2])>stability::DIVERGENCELIMIT || std::abs(q[3])>stability::DIVERGENCELIMIT) break;
-
-            response.m_Time.push_back(t);
-            response.m_State.push_back({y[0].real(), y[1].real(), y[2].real(), y[3].real()});
-        }
-        return true;
+        response.m_Time.push_back(t);
+        response.m_State.push_back({y[0].real(), y[1].real(), y[2].real(), y[3].real()});
     }
+    return true;
 }
 
 
@@ -127,7 +124,8 @@ bool stability::forcedResponse(PlaneOpp const &pOpp, bool bLongitudinal, int iAV
     if(iAVLCtrl<0 || iAVLCtrl>=int(BCtrl.size()) || BCtrl.at(iAVLCtrl).size()<4) return false;
 
     double const (&A)[4][4] = bLongitudinal ? pOpp.m_ALong : pOpp.m_ALat;
-    double const B[]{BCtrl.at(iAVLCtrl).at(0), BCtrl.at(iAVLCtrl).at(1), BCtrl.at(iAVLCtrl).at(2), BCtrl.at(iAVLCtrl).at(3)};
+    std::vector<double> const &BVec = BCtrl.at(iAVLCtrl);
+    double const B[]{BVec.at(0), BVec.at(1), BVec.at(2), BVec.at(3)};
     double m[5][4];
     double y[]{0,0,0,0};
     double yp[]{0,0,0,0};
@@ -162,7 +160,8 @@ bool stability::forcedResponse(PlaneOpp const &pOpp, bool bLongitudinal, int iAV
 
         for(int j=0; j<4; j++) y[j] += m[4][j] * dt;
         t += dt;
-        if(fabs(y[0])>DIVERGENCELIMIT || fabs(y[1])>DIVERGENCELIMIT || fabs(y[2])>DIVERGENCELIMIT || fabs(y[3])>DIVERGENCELIMIT) break;
+        if(fabs(y[0])>DIVERGENCELIMIT || fabs(y[1])>DIVERGENCELIMIT ||
+           fabs(y[2])>DIVERGENCELIMIT || fabs(y[3])>DIVERGENCELIMIT) break;
 
         response.m_Time.push_back(t);
         response.m_State.push_back({y[0], y[1], y[2], y[3]});
