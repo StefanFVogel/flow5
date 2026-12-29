@@ -66,3 +66,6 @@ __pycache__/
 # Headless build output (tools/headless/build.sh)
 build-headless/
 build-headless*.log
+
+# Regelkreis-Zustand (nicht versioniert)
+logs/

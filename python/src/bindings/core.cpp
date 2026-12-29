@@ -1,0 +1,304 @@
+// Python bindings (nanobind) for the flow5 2D core: foils, polars and XFoil analyses.
+// Ownership and locking: see session.h.
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
+#include <nanobind/stl/vector.h>
+
+#include <api.h>
+#include <foil.h>
+#include <objects2d.h>
+#include <objects2d_globals.h>
+#include <polar.h>
+#include <xfoil_params.h>
+#include <xfoiltask.h>
+
+#include "session.h"
+
+namespace nb = nanobind;
+using namespace flow5py;
+
+namespace
+{
+
+constexpr int MAX_FOIL_NODES = IQX - 2; // XFoil::abcopy() rejects more nodes, after filling fixed-size buffers
+constexpr int MIN_NACA_PANELS = 20;
+constexpr int MAX_NACA_PANELS = MAX_FOIL_NODES - 4;
+constexpr int MAX_NACA_DIGITS = 99999;
+constexpr int MAX_POINTS_PER_RUN = 1000;
+
+using Array2d = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
+
+struct FoilHandle
+{
+    std::string name;
+    std::uint64_t session;
+
+    Foil *get() const
+    {
+        ensure_idle();
+        Foil *foil = session == g_session ? Objects2d::foil(name) : nullptr;
+        if (!foil)
+            throw std::runtime_error("foil '" + name + "' no longer exists (deleted or session reset)");
+        return foil;
+    }
+};
+
+struct PolarHandle
+{
+    std::string foil_name;
+    std::string name;
+    std::uint64_t session;
+
+    Polar *get() const
+    {
+        ensure_idle();
+        Polar *polar = session == g_session ? Objects2d::polar(foil_name, name) : nullptr;
+        if (!polar)
+            throw std::runtime_error("polar '" + name + "' of foil '" + foil_name +
+                                     "' no longer exists (deleted or session reset)");
+        return polar;
+    }
+};
+
+FoilHandle store_foil(Foil *foil, std::string const &name)
+{
+    if (name.empty() || Objects2d::foilExists(name))
+    {
+        delete foil;
+        throw std::invalid_argument(name.empty() ? "foil name must not be empty"
+                                                 : "a foil named '" + name + "' already exists");
+    }
+    foil->setName(name);
+    Objects2d::insertThisFoil(foil);
+    return {name, g_session};
+}
+
+FoilHandle make_naca(int digits, int panels, std::optional<std::string> const &name)
+{
+    ensure_idle();
+    if (digits <= 0 || digits > MAX_NACA_DIGITS)
+        throw std::invalid_argument("NACA designation must be a 4- or 5-digit number");
+    if (panels < MIN_NACA_PANELS || panels > MAX_NACA_PANELS)
+        throw std::invalid_argument("panels must be in [" + std::to_string(MIN_NACA_PANELS) + ", " +
+                                    std::to_string(MAX_NACA_PANELS) + "]");
+
+    auto *foil = new Foil;
+    if (!Objects2d::makeNacaFoil(foil, digits, panels))
+    {
+        delete foil;
+        throw std::invalid_argument("invalid NACA designation " + std::to_string(digits));
+    }
+    return store_foil(foil, name.value_or("NACA " + std::to_string(digits)));
+}
+
+FoilHandle load_dat(std::string const &path, std::optional<std::string> const &name)
+{
+    ensure_idle();
+    ensure_file(path, "foil");
+
+    auto *foil = new Foil;
+    int error_line = -1;
+    if (!foil::readFoilFile(path, foil, error_line) || foil->nBaseNodes() < 3)
+    {
+        delete foil;
+        throw std::invalid_argument("cannot read foil coordinates from " + path);
+    }
+    if (std::max(foil->nNodes(), foil->nBaseNodes()) > MAX_FOIL_NODES)
+    {
+        delete foil;
+        throw std::invalid_argument("foil has more than " + std::to_string(MAX_FOIL_NODES) +
+                                    " nodes, which XFoil cannot analyse; repanel it first");
+    }
+    return store_foil(foil, name.value_or(foil->name()));
+}
+
+Array2d foil_coordinates(FoilHandle const &handle)
+{
+    Foil const *foil = handle.get();
+    std::size_t const n = std::size_t(foil->nNodes());
+    auto *xy = new double[2 * n];
+    for (std::size_t k = 0; k < n; ++k)
+    {
+        xy[2 * k] = foil->x(int(k));
+        xy[2 * k + 1] = foil->y(int(k));
+    }
+    nb::capsule owner(xy, [](void *p) noexcept { delete[] static_cast<double *>(p); });
+    return Array2d(xy, {n, 2}, owner);
+}
+
+void repanel_foil(FoilHandle const &handle, int panels, double bunching)
+{
+    if (panels < MIN_NACA_PANELS || panels > MAX_NACA_PANELS)
+        throw std::invalid_argument("panels must be in [" + std::to_string(MIN_NACA_PANELS) + ", " +
+                                    std::to_string(MAX_NACA_PANELS) + "]");
+    if (!(bunching >= 0.0 && bunching <= 1.0))
+        throw std::invalid_argument("bunching must be in [0, 1] (0: none, 1: maximum)");
+    if (!handle.get()->rePanel(panels, bunching))
+        throw std::runtime_error("repanelling foil '" + handle.name + "' failed");
+}
+
+void set_te_flap(FoilHandle const &handle, double x_hinge, double y_hinge)
+{
+    if (!(x_hinge > 0.0 && x_hinge < 1.0) || !(y_hinge >= 0.0 && y_hinge <= 1.0))
+        throw std::invalid_argument("require 0 < x_hinge < 1 (x/c) and 0 <= y_hinge <= 1 (fraction of thickness)");
+    // the deflection stays 0 on the foil: since flow5 v7.50 it belongs to the polar
+    handle.get()->setTEFlapData(true, x_hinge, y_hinge, 0.0);
+}
+
+PolarHandle make_fixed_speed_polar(FoilHandle const &foil_handle, std::string const &name, double reynolds,
+                                   double mach, double ncrit, double xtr_top, double xtr_bot)
+{
+    Foil const *foil = foil_handle.get();
+    if (name.empty())
+        throw std::invalid_argument("polar name must not be empty");
+    if (!std::isfinite(reynolds) || !std::isfinite(ncrit) || !(reynolds > 0.0) || !(mach >= 0.0 && mach < 1.0) ||
+        !(ncrit > 0.0))
+        throw std::invalid_argument("require reynolds > 0, 0 <= mach < 1 and ncrit > 0");
+    if (!(xtr_top >= 0.0 && xtr_top <= 1.0) || !(xtr_bot >= 0.0 && xtr_bot <= 1.0))
+        throw std::invalid_argument("forced transition locations must be in [0, 1] (x/c)");
+    if (Objects2d::polar(foil, name))
+        throw std::invalid_argument("foil '" + foil->name() + "' already has a polar named '" + name + "'");
+
+    Polar *polar = Objects2d::createPolar(foil, xfl::T1POLAR, reynolds, mach, ncrit, xtr_top, xtr_bot);
+    polar->setName(name);
+    Objects2d::insertPolar(polar);
+    return {foil->name(), name, g_session};
+}
+
+using PolarData = nb::typed<nb::dict, std::string, Array1d>;
+
+PolarData polar_data(PolarHandle const &handle)
+{
+    Polar const *polar = handle.get();
+    PolarData data;
+    data["alpha"] = to_numpy(polar->m_Alpha);
+    data["cl"] = to_numpy(polar->m_Cl);
+    data["cd"] = to_numpy(polar->m_Cd);
+    data["cdp"] = to_numpy(polar->m_Cdp);
+    data["cm"] = to_numpy(polar->m_Cm);
+    data["xtr_top"] = to_numpy(polar->m_XTrTop);
+    data["xtr_bot"] = to_numpy(polar->m_XTrBot);
+    data["xcp"] = to_numpy(polar->m_XCp);
+    data["cpmin"] = to_numpy(polar->m_Cpmn);
+    data["hinge_moment"] = to_numpy(polar->m_HMom);
+    data["reynolds"] = to_numpy(polar->m_Re);
+    return data;
+}
+
+std::string polar_export(PolarHandle const &handle)
+{
+    std::string text;
+    handle.get()->exportToString(text, false, true);
+    return text;
+}
+
+using AlphaRange = std::tuple<double, double, double>;
+
+void validate_ranges(std::vector<AlphaRange> const &ranges)
+{
+    if (ranges.empty())
+        throw std::invalid_argument("at least one alpha range is required");
+    double points = 0.0;
+    for (auto const &[start, end, step] : ranges)
+    {
+        if (!std::isfinite(start) || !std::isfinite(end) || !std::isfinite(step) || step == 0.0)
+            throw std::invalid_argument("alpha range needs finite (start, end, step) with step != 0");
+        points += std::fabs(end - start) / std::fabs(step) + 1.0;
+    }
+    if (points > MAX_POINTS_PER_RUN)
+        throw std::invalid_argument("alpha ranges exceed " + std::to_string(MAX_POINTS_PER_RUN) + " points per run");
+}
+
+std::string run_xfoil(PolarHandle const &polar_handle, std::vector<AlphaRange> const &alpha_ranges)
+{
+    Polar *polar = polar_handle.get();
+    Foil *foil = FoilHandle{polar_handle.foil_name, polar_handle.session}.get();
+    if (!polar->isFixedSpeedPolar())
+        throw std::invalid_argument("only fixed-speed (type 1) polars are supported so far");
+    validate_ranges(alpha_ranges);
+
+    // ~8 MB of XFoil work arrays: heap, not stack (thread stacks are smaller)
+    auto task = std::make_unique<XFoilTask>();
+    if (!task->initialize(*foil, polar, false)) // false: results go into the polar, OpPoint objects are discarded
+        throw std::runtime_error("XFoil could not be initialised for foil '" + foil->name() + "':\n" + task->log());
+    for (auto const &[start, end, step] : alpha_ranges)
+        task->appendRange(true, start, end, step);
+
+    {
+        AnalysisGuard guard;
+        nb::gil_scoped_release release;
+        task->run();
+    }
+    return task->log();
+}
+
+void reset_session()
+{
+    ensure_idle();
+    globals::deleteObjects();
+    ++g_session;
+}
+
+} // namespace
+
+NB_MODULE(_core, m)
+{
+    m.doc() = "Low-level bindings to the flow5 C++ core (one object database per process).";
+
+    nb::class_<FoilHandle>(m, "Foil", "Handle to a foil stored in the process-wide object database.")
+        .def_static("naca", &make_naca, nb::arg("digits"), nb::arg("panels") = 100, nb::arg("name") = nb::none(),
+                    "Create a NACA 4- or 5-digit foil and store it in the database.")
+        .def_static("from_dat", &load_dat, nb::arg("path"), nb::arg("name") = nb::none(),
+                    "Load a foil from a Selig-format .dat file and store it in the database.")
+        .def_prop_ro("name", [](FoilHandle const &h) { return h.get()->name(); })
+        .def_prop_ro("coordinates", &foil_coordinates, nb::rv_policy::move, "Panel node coordinates as an (n, 2) array of x/c, y/c.")
+        .def_prop_ro("max_thickness", [](FoilHandle const &h) { return h.get()->maxThickness(); })
+        .def_prop_ro("has_te_flap", [](FoilHandle const &h) { return h.get()->hasTEFlap(); })
+        .def("repanel", &repanel_foil, nb::arg("panels"), nb::arg("bunching"),
+             "Redistribute the panel nodes; call before creating polars or planes that use the foil.")
+        .def("set_te_flap", &set_te_flap, nb::arg("x_hinge"), nb::arg("y_hinge") = 0.5,
+             "Add a trailing-edge flap hinge (x/c, fraction of thickness). The deflection is set on the polar; "
+             "a wing panel carries a flap only if the foils at both of its ends have one.")
+        .def("properties", [](FoilHandle const &h, bool long_form) { return h.get()->properties(long_form); },
+             nb::arg("long_form") = false)
+        .def("__repr__", [](FoilHandle const &h) { return "<flow5.Foil '" + h.name + "'>"; });
+
+    nb::class_<PolarHandle>(m, "Polar", "Handle to a foil polar stored in the process-wide object database.")
+        .def_static("fixed_speed", &make_fixed_speed_polar, nb::arg("foil"), nb::arg("name"), nb::arg("reynolds"),
+                    nb::arg("mach") = 0.0, nb::arg("ncrit") = 9.0, nb::arg("xtr_top") = 1.0,
+                    nb::arg("xtr_bot") = 1.0, "Create a type-1 (fixed Reynolds number) polar for a foil.")
+        .def_prop_ro("name", [](PolarHandle const &h) { return h.get()->name(); })
+        .def_prop_ro("foil_name", [](PolarHandle const &h) { return h.get()->foilName(); })
+        .def_prop_ro("reynolds", [](PolarHandle const &h) { return h.get()->Reynolds(); })
+        .def_prop_ro("size", [](PolarHandle const &h) { return h.get()->dataSize(); })
+        .def("data", &polar_data, "Polar results as a dict of 1-D numpy arrays, sorted by alpha [deg].")
+        .def("export_csv", &polar_export, "Polar header and results in flow5's CSV export format.")
+        .def("__repr__",
+             [](PolarHandle const &h) { return "<flow5.Polar '" + h.name + "' of '" + h.foil_name + "'>"; });
+
+    m.def("run_xfoil", &run_xfoil, nb::arg("polar"), nb::arg("alpha_ranges"),
+          "Run an XFoil analysis over (start, end, step) alpha ranges [deg]; the sweep direction follows start->end, "
+          "step is used as a magnitude (as in the core). Results are stored in the polar. "
+          "Releases the GIL while running. Returns the XFoil log.");
+    m.def(
+        "foil_names",
+        []() {
+            ensure_idle();
+            return Objects2d::foilNames();
+        },
+        "Names of all foils in the database.");
+    bind_planes(m);
+    m.def("reset", &reset_session, "Delete all objects in the database; existing handles become invalid.");
+}
