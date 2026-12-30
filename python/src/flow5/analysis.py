@@ -2,6 +2,7 @@
 
 import importlib
 import math
+import re
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -12,8 +13,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from flow5._core import Plane, PlaneOpp, PlanePolar, PolarInput, create_plane_polar
-from flow5._core import run_plane as _run_plane
-from flow5._core import run_plane_points as _run_plane_points
+from flow5._core import run_plane_logged as _run_plane_logged
+from flow5._core import run_plane_points_logged as _run_plane_points_logged
 
 FlapKey = str | tuple[int, int]
 Range = tuple[float, float]
@@ -39,6 +40,8 @@ RESULT_COLUMNS = (
     "cm",
     "cn",
 )
+# wording of the core's PlaneTask messages for points it skips or discards, and for warnings and errors
+LOG_ISSUE = re.compile(r"warning|error|unsuccessful|failure|skipping|discarding|abort|singular", re.IGNORECASE)
 
 
 class MissingPointsWarning(UserWarning):
@@ -416,9 +419,18 @@ def create_polar(plane: Plane, spec: PlanePolarSpec, name: str) -> PlanePolar:
 
 @dataclass(frozen=True)
 class PlaneResults:
-    """Operating points of one run, with the scalar results as numpy columns."""
+    """Operating points of one run, with the scalar results as numpy columns, and the core's log of the run.
+
+    The log explains points missing from ``points`` (e.g. no trim solution, no viscous convergence).
+    """
 
     points: tuple[PlaneOpp, ...]
+    log: str = ""
+
+    @property
+    def log_issues(self) -> tuple[str, ...]:
+        """Warning and error lines of the log (e.g. no trim, viscous failures), once each in log order."""
+        return log_issues(self.log)
 
     @property
     def table(self) -> dict[str, NDArray[np.float64]]:
@@ -428,6 +440,12 @@ class PlaneResults:
     def to_dataframe(self) -> object:
         """The table as a pandas DataFrame; pandas is an optional dependency."""
         return table_dataframe(self.table)
+
+
+def log_issues(log: str) -> tuple[str, ...]:
+    """Lines of a core log that report a warning, an error or a skipped point, stripped and without repeats."""
+    lines = (line.strip() for line in log.splitlines())
+    return tuple(dict.fromkeys(line for line in lines if LOG_ISSUE.search(line)))
 
 
 def table_dataframe(table: Mapping[str, NDArray[np.float64]]) -> object:
@@ -450,10 +468,11 @@ def run(
 
     The running variable is alpha [deg] for types 1-3, velocity [m/s] for type 4, beta [deg] for
     type 5, the range parameter t for type 6 and the control value for type 7. Points that fail in
-    the core (e.g. no trim solution) are missing from the result. Results are also stored in the
-    polar (``polar.data()``).
+    the core (e.g. no trim solution) are missing from the result; ``PlaneResults.log`` holds the
+    core's log of the run. Results are also stored in the polar (``polar.data()``).
     """
-    return _checked(PlaneResults(tuple(_run_plane(plane, polar, [float(v) for v in values], max_threads))), len(values))
+    opps, log = _run_plane_logged(plane, polar, [float(v) for v in values], max_threads)
+    return _checked(PlaneResults(tuple(opps), log), len(values))
 
 
 def run_points(
@@ -461,7 +480,8 @@ def run_points(
 ) -> PlaneResults:
     """Run a type 8 polar at (alpha [deg], beta [deg], velocity [m/s]) points."""
     triples = [(float(a), float(b), float(v)) for a, b, v in points]
-    return _checked(PlaneResults(tuple(_run_plane_points(plane, polar, triples, max_threads))), len(triples))
+    opps, log = _run_plane_points_logged(plane, polar, triples, max_threads)
+    return _checked(PlaneResults(tuple(opps), log), len(triples))
 
 
 def _checked(results: PlaneResults, requested: int) -> PlaneResults:

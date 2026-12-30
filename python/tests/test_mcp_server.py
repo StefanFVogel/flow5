@@ -182,6 +182,17 @@ async def test_flap_sweep_point_matches_cpp(workspace: Workspace) -> None:
     assert_matches_cpp(rows, reference, ROUNDTRIP_TOLERANCE)
 
 
+async def test_failed_points_come_with_the_core_log_lines(workspace: Workspace) -> None:
+    async with Client(create_server(workspace)) as client:
+        await build_reference_plane(client)
+        t7 = {"name": "T7", "type": "stability", "flap_gains": BOTH_ELEVONS}
+        polar = await call(client, "create_polar", plane=PLANE, polar=t7)
+        run = await call(client, "run_polar", polar=polar["polar"], values=[-3.0, 5.0])
+
+    assert run["failed_in_core"] == 1
+    assert "Unsuccessful attempt to trim the model for control position = 5.00 - skipping." in run["core_warnings"]
+
+
 async def test_set_flaps_creates_a_variant(workspace: Workspace) -> None:
     async with Client(create_server(workspace)) as client:
         await build_reference_plane(client)

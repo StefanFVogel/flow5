@@ -64,7 +64,7 @@ Bei lokaler Installation `"command": "flow5-mcp"` und `"env": {"FLOW5_MCP_WORKSP
 | `sweep_flaps` | Klappen-Sweep über eine Basispolare: je Ausschlag eine Polare, CL, CD, Cm und Scharniermomente |
 | `trim` | Klappenstellung, bei der das Flugzeug bei Ziel-V, -CL oder -α getrimmt fliegt (T7-Polare, Suche und Lösen) |
 | `time_response` | Zeitantwort um einen Trimmpunkt: Zwangs-, Anfangs- oder Modalantwort |
-| `run_polar` | Polare über Werte der Laufvariablen bzw. (T8) Betriebspunkte rechnen |
+| `run_polar` | Polare über Werte der Laufvariablen bzw. (T8) Betriebspunkte rechnen; vom Kern verworfene Punkte zählt `failed_in_core`, `core_warnings` nennt die Log-Zeilen dazu |
 | `get_results` | Zeilen- und Spaltenausschnitt eines gespeicherten Ergebnisses |
 | `load_file` | `.fl5`-Projekt (ersetzt alle Objekte), Plane-XML oder Polar-XML laden |
 | `export` | Projekt als `.fl5`, Flugzeug samt Polaren als Fall (JSON/YAML, `flow5.case_export`), Flugzeug/Polare als XML, Ergebnis als CSV/JSON in den Workspace schreiben |

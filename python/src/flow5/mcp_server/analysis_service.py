@@ -32,6 +32,7 @@ from flow5.serialize import (
 
 MAX_THREADS = os.cpu_count() or 1
 PROGRESS_STEPS = 10
+MAX_CORE_WARNINGS = 20  # distinct log lines; one line per failed point keeps tool results short
 CONTROL_MIX = "control"
 TRIM_POLAR_PREFIX = "trim"
 SWEEP_POLAR_PREFIX = "flap sweep"
@@ -132,12 +133,14 @@ class AnalysisService:
         steps = _run_steps(plane, polar, values, points)
         run = ChunkedRun(context, len(steps), timeout_s)
         computed: list[PlaneOpp] = []
+        log_issues: dict[str, None] = {}
         attempted = 0
         for count, work in steps:
-            opps = await run.step(work, f"{polar_id}: {count} points")
-            if opps is None:
+            chunk = await run.step(work, f"{polar_id}: {count} points")
+            if chunk is None:
                 break
-            computed.extend(opps)
+            computed.extend(chunk.points)
+            log_issues.update(dict.fromkeys(chunk.log_issues))
             attempted += count
         table = results_table(PlaneResults(tuple(computed)), _flap_names(plane))
         stored = self._session.store("polar run", polar_id, table, run.stopped)
@@ -145,6 +148,7 @@ class AnalysisService:
             **_result_header(stored),
             "requested": len(values) + len(points),
             "failed_in_core": attempted - len(computed),
+            "core_warnings": list(log_issues)[:MAX_CORE_WARNINGS],
             "summary": summarize(table, SUMMARY_COLUMNS[polar.type]),
         }
 
@@ -225,7 +229,7 @@ class AnalysisService:
 
 def _run_steps(
     plane: Plane, polar: PlanePolar, values: Sequence[float], points: Sequence[Point]
-) -> list[tuple[int, Callable[[], tuple[PlaneOpp, ...]]]]:
+) -> list[tuple[int, Callable[[], PlaneResults]]]:
     if polar.type == TYPE_POINTS:
         _require_run_inputs(polar.type, ("points", points), ("values", values))
         return [(len(c), partial(_quietly, flow5.run_points, plane, polar, c)) for c in chunks(points, PROGRESS_STEPS)]
@@ -246,10 +250,10 @@ def _quietly[T](
     plane: Plane,
     polar: PlanePolar,
     inputs: Sequence[T],
-) -> tuple[PlaneOpp, ...]:
+) -> PlaneResults:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", flow5.MissingPointsWarning)
-        return runner(plane, polar, inputs, MAX_THREADS).points
+        return runner(plane, polar, inputs, MAX_THREADS)
 
 
 def _sweep(

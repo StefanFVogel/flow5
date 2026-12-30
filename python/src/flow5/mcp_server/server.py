@@ -263,7 +263,8 @@ class Flow5Tools:
         """Run a plane polar and store the result (CL, CD, Cm, ..., hinge moments per flap).
 
         Returns a result ID and a compact table. A polar is frozen after its first run; points of later
-        runs are appended. Points the core cannot solve (e.g. no trim) are counted in failed_in_core.
+        runs are appended. Points the core cannot solve (e.g. no trim) are counted in failed_in_core;
+        core_warnings holds the core's log lines that explain them.
         """
         async with self._session.lock:
             with tool_errors():
