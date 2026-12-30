@@ -61,7 +61,7 @@ from flow5.foil_polars import (
     create_foil_polar,
     run_foil,
 )
-from flow5.geometry import PanelDistribution, PointMass, Section, WingSpec, WingType, build_plane
+from flow5.geometry import Frame, FuseSpec, PanelDistribution, PointMass, Section, WingSpec, WingType, build_plane
 
 __all__ = [
     "Alpha",
@@ -82,6 +82,8 @@ __all__ = [
     "FoilFixedSpeedPolar",
     "FoilResults",
     "FoilRubberChordPolar",
+    "Frame",
+    "FuseSpec",
     "GlidePolar",
     "Inertia",
     "Lift",

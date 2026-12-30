@@ -1,18 +1,26 @@
-"""Declarative plane geometry: wings, sections and masses that build_plane turns into a core plane once."""
+"""Declarative plane geometry: wings, sections, masses and a NURBS fuselage that build_plane turns into a core plane."""
 
+import itertools
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from flow5._core import Foil, Plane, PointMassInput, SectionInput, WingInput
+from flow5._core import Foil, FrameInput, FuseInput, Plane, PointMassInput, SectionInput, WingInput
 from flow5._core import build_plane as _build_plane
 
 DEFAULT_X_PANELS = 12
 DEFAULT_Y_PANELS = 10
 MIN_SECTION_GAP = 1.0e-4  # m, WingXfl::s_MinSurfaceLength: the core drops shorter strips
+DEFAULT_FUSE_X_PANELS = 19  # NURBS mesh panels of the core's default fuselage (FuseXfl::makeDefaultFuse)
+DEFAULT_FUSE_HOOP_PANELS = 7
+DEFAULT_NURBS_DEGREE = 3
+DEFAULT_BUNCH_DISTRIBUTION = 0.5
+MIN_FRAMES = 2
+MIN_FRAME_POINTS = 2
 
 Vector3 = tuple[float, float, float]
+FramePoint = tuple[float, float]
 
 
 class PanelDistribution(StrEnum):
@@ -182,24 +190,125 @@ class WingSpec:
         return record
 
 
+def _frame_points(owner: str, points: Sequence[FramePoint]) -> tuple[FramePoint, ...]:
+    converted = tuple((float(y), float(z)) for y, z in points)
+    if not all(math.isfinite(value) for point in converted for value in point):
+        raise ValueError(f"{owner}: points must be finite")
+    return converted
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Fuselage frame at ``x`` [m]: NURBS control points (y, z) [m] of the right half, from the top to the keel.
+
+    The left half is the mirror image. ``x_panels`` is the number of quad mesh panels from this frame to
+    the next, ``angle`` rotates the frame about the y axis [deg].
+    """
+
+    x: float
+    points: Sequence[FramePoint]
+    x_panels: int = 1
+    angle: float = 0.0
+
+    def __post_init__(self) -> None:
+        owner = f"frame at x={self.x}"
+        object.__setattr__(self, "points", _frame_points(owner, self.points))
+        _require_finite(owner, x=self.x, angle=self.angle)
+        if len(self.points) < MIN_FRAME_POINTS or self.x_panels < 1:
+            raise ValueError(f"{owner}: needs at least {MIN_FRAME_POINTS} points and x_panels >= 1")
+
+    def to_core(self) -> FrameInput:
+        """Plain record for the core builder."""
+        record = FrameInput()
+        record.x, record.points, record.x_panels, record.angle = self.x, list(self.points), self.x_panels, self.angle
+        return record
+
+
+@dataclass(frozen=True)
+class FuseSpec:
+    """NURBS fuselage made of frames from nose to tail, placed at ``position`` [m] in plane coordinates.
+
+    ``x_panels``/``hoop_panels`` set the default triangular mesh along x and around the hoop;
+    ``Plane.mesh_fuse`` replaces it with a Gmsh mesh conforming to the wings. ``u_degree`` (along x)
+    must be smaller than the number of frames, ``v_degree`` (around the hoop) smaller than the number
+    of points per frame. ``bunch_amplitude``/``bunch_distribution`` in [0, 1] bunch the panels along x.
+    """
+
+    name: str
+    frames: Sequence[Frame]
+    position: Vector3 = (0.0, 0.0, 0.0)
+    x_panels: int = DEFAULT_FUSE_X_PANELS
+    hoop_panels: int = DEFAULT_FUSE_HOOP_PANELS
+    u_degree: int = DEFAULT_NURBS_DEGREE
+    v_degree: int = DEFAULT_NURBS_DEGREE
+    u_edge_weight: float = 1.0
+    v_edge_weight: float = 1.0
+    bunch_amplitude: float = 0.0
+    bunch_distribution: float = DEFAULT_BUNCH_DISTRIBUTION
+    structural_mass: float = 0.0
+    point_masses: Sequence[PointMass] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise ValueError("fuselage name must not be empty")
+        object.__setattr__(self, "frames", tuple(self.frames))
+        object.__setattr__(self, "point_masses", tuple(self.point_masses))
+        owner = f"fuselage '{self.name}'"
+        _require_finite(owner, structural_mass=self.structural_mass, bunch_amplitude=self.bunch_amplitude)
+        if self.structural_mass < 0.0:
+            raise ValueError(f"{owner}: structural_mass must be >= 0")
+        self._validate_frames(owner)
+        self._validate_degrees(owner)
+
+    def _validate_frames(self, owner: str) -> None:
+        if len(self.frames) < MIN_FRAMES:
+            raise ValueError(f"{owner}: needs at least {MIN_FRAMES} frames (nose and tail)")
+        if len({len(frame.points) for frame in self.frames}) != 1:
+            raise ValueError(f"{owner}: all frames need the same number of points")
+        if any(b.x <= a.x for a, b in itertools.pairwise(self.frames)):
+            raise ValueError(f"{owner}: frame x must increase from nose to tail")
+
+    def _validate_degrees(self, owner: str) -> None:
+        n_points = len(self.frames[0].points)
+        if not (1 <= self.u_degree < len(self.frames) and 1 <= self.v_degree < n_points):
+            raise ValueError(
+                f"{owner}: requires 1 <= u_degree < {len(self.frames)} frames and 1 <= v_degree < {n_points} points"
+            )
+
+    def to_core(self) -> FuseInput:
+        """Plain record for the core builder."""
+        record = FuseInput()
+        record.name, record.position = self.name, _vector(self.position)
+        record.x_panels, record.hoop_panels = self.x_panels, self.hoop_panels
+        record.u_degree, record.v_degree = self.u_degree, self.v_degree
+        record.u_edge_weight, record.v_edge_weight = self.u_edge_weight, self.v_edge_weight
+        record.bunch_amplitude, record.bunch_distribution = self.bunch_amplitude, self.bunch_distribution
+        record.structural_mass = self.structural_mass
+        record.frames = [frame.to_core() for frame in self.frames]
+        record.point_masses = [mass.to_core() for mass in self.point_masses]
+        return record
+
+
 def build_plane(
     name: str,
     wings: Sequence[WingSpec],
     point_masses: Sequence[PointMass] = (),
     thick_surfaces: bool = False,
+    fuse: FuseSpec | None = None,
 ) -> Plane:
-    """Create a plane in the core from wing descriptions and build its triangular mesh.
+    """Create a plane in the core from wing and fuselage descriptions and build its triangular mesh.
 
     The plane is built once; to change the geometry, build a new plane under another name. The
-    foils referenced by the sections must exist. There is no fuselage builder yet: planes with a
-    fuselage come from XML (``Plane.from_xml``) or a project file.
+    foils referenced by the sections must exist. The fuselage gets the core's default mesh; call
+    ``Plane.mesh_fuse`` before the first run for a mesh conforming to the wings.
 
     Args:
         name: Unique plane name.
         wings: Wings in order; the first main wing defines the reference dimensions.
-        point_masses: Masses in plane coordinates, in addition to the wing masses.
+        point_masses: Masses in plane coordinates, in addition to the wing and fuselage masses.
         thick_surfaces: Mesh for thick-surface (panel) instead of thin-surface (VLM) analyses;
             must match the polars run on the plane.
+        fuse: Optional NURBS fuselage.
 
     Returns:
         Handle to the new plane.
@@ -212,4 +321,5 @@ def build_plane(
         [wing.to_core() for wing in wings],
         [mass.to_core() for mass in point_masses],
         thick_surfaces,
+        fuse.to_core() if fuse is not None else None,
     )

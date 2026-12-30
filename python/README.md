@@ -38,7 +38,20 @@ plane = flow5.build_plane("Flying wing", [wing], [flow5.PointMass(0.45, (0.21, 0
 plane.flaps        # [<flow5.Flap 'Main wing_flap_1' (left)>, <flow5.Flap 'Main wing_flap_2' (right)>]
 ```
 
-Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`. Rümpfe gibt es nur über XML (`Plane.from_xml`); ein Rumpf-Baukasten ist ein Folge-Issue (Entscheidung E7, `docs/python-api.md`).
+Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`.
+
+NURBS-Rumpf ohne XML (#22): Spanten von der Nase zum Heck, je Spant die Kontrollpunkte (y, z) der rechten Hälfte von oben zum Kiel (alle Spanten gleich viele Punkte). Felder wie im Flugzeug-XML (`x_panels`, `hoop_panels`, `u_degree`/`v_degree` < Spant-/Punktzahl, Bunching, Masse); Beispiel: der PlaneRun4-Rumpf in `tests/test_fuse_build.py`.
+
+```python
+fuse = flow5.FuseSpec("Body", structural_mass=0.5, frames=[
+    flow5.Frame(x=0.00, points=[(0.0, -0.06)] * 4),
+    flow5.Frame(x=0.35, points=[(0.0, 0.12), (0.09, 0.05), (0.09, -0.10), (0.0, -0.16)]),
+    flow5.Frame(x=0.84, points=[(0.0, 0.05), (0.03, 0.03), (0.03, -0.01), (0.0, -0.01)]),
+    flow5.Frame(x=1.64, points=[(0.0, 0.035), (0.0, 0.03), (0.0, 0.02), (0.0, 0.015)]),
+])
+plane = flow5.build_plane("With fuselage", [wing], fuse=fuse)
+plane.mesh_fuse([0], 30, 0.03, 0.1)  # vor dem ersten Lauf: Gmsh-Netz konform zu den Flügeln
+```
 
 Profilpolaren aller 2D-Typen (#5, Präfix `Foil…` neben den Flugzeugpolaren, eine Klasse je Typ). `create_foil_polar(foil, spec, name)` legt die Polare an, `run_foil(polar, ranges)` rechnet mit XFoil:
 
