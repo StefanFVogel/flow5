@@ -124,9 +124,12 @@ class CaseExporter:
     def plane_case(self) -> PlaneCase:
         """Wings and point masses of the plane."""
         try:
-            wings, masses = plane_inputs(self._plane)
+            wings, masses, fuse = plane_inputs(self._plane)
         except ValueError as error:
             raise CaseError("plane", str(error)) from error
+        if fuse is not None:
+            # TODO(#22): describe the fuselage as a FuseCase
+            raise CaseError("plane", f"plane '{self._plane.name}' has a fuselage, which cases cannot describe yet")
         return PlaneCase(
             name=self._plane.name,
             wings=tuple(_wing_case(wing, f"plane.wings[{i}]") for i, wing in enumerate(wings)),
