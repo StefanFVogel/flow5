@@ -375,5 +375,6 @@ NB_MODULE(_core, m)
         "Names of all foils in the database.");
     bind_geometry(m); // registers Flap, used by Plane
     bind_planes(m);
+    bind_analysis(m);
     m.def("reset", &reset_session, "Delete all objects in the database; existing handles become invalid.");
 }

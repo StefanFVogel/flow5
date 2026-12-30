@@ -2,7 +2,7 @@
 
 Teil von Epic #1, baut auf #4 (`flow5._core`, PRs #13/#15), #3 (`docs/flaps.md`, Referenzfall `FlyingWingFlaps`) und #8 (`docs/time-response.md`) auf.
 
-**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie). Abweichung von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse).
+**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet.
 
 ## Ziele und Rahmen
 
@@ -35,6 +35,8 @@ Grundsatz: **Alles, was der Kern kann, geht durch `_core`; alles, was der Kern n
 | Zeitantwort | `stability::forcedResponse`, `initialConditionResponse`, `modalResponse`, `modePosition` (#8) | – |
 | I/O | `io::importPlaneFromXML`, `importAnalysisFromXML`, XML-Writer (Plane, Polar); `io::saveProject`/`loadProject` (`.fl5`, enthält Scharniere) | Import Plane/Polar |
 
+Bekannte Kern-Grenzen, die die Python-API meldet statt umgeht (Kern unverändert): Viskoser Widerstand mit Klappen ist interpoliert immer und „on the fly“ bei T6/T7 nicht verlässlich, weil `PlaneTask` die gespeicherten Klappenwerte (T7: Verstärkungen, T6: null) statt der Ausschläge übergibt (#9). `create_polar` warnt in diesen Fällen.
+
 ## Vorgeschlagene Oberfläche (Skizze)
 
 ```python
@@ -61,10 +63,10 @@ elevons = f5.Mix("pitch", {"Main wing_flap_1": +1, "Main wing_flap_2": +1})
 aileron = f5.Mix("roll",  {"Main wing_flap_1": +1, "Main wing_flap_2": -1})
 
 # --- Polaren (E2) --------------------------------------------------------
-t1 = f5.FixedSpeedPolar(plane, velocity=15.0, method="triuniform", flaps={"Main wing_flap_1": -3, "Main wing_flap_2": -3})
-t7 = f5.StabilityPolar(plane, method="triuniform", flap_gains=elevons, controls=[elevons, aileron])
-res = f5.run(t7, controls=[-6, -4, -2, 0])          # -> Results (NumPy/pandas)
-res.table["alpha"], res.points[0].derivatives.Cma, res.points[0].eigenvalues
+t1 = f5.create_polar(plane, f5.FixedSpeedPolar(velocity=15.0, flaps={"Main wing_flap_1": -3, "Main wing_flap_2": -3}), "T1")
+t7 = f5.create_polar(plane, f5.StabilityPolar(flap_gains=elevons, controls=[elevons, aileron]), "T7")
+res = f5.run(plane, t7, [-6, -4, -2, 0])           # -> PlaneResults (NumPy, optional pandas)
+res.table["alpha"], res.points[0].stability.derivatives["Cma"], res.points[0].stability.eigenvalues
 
 # --- Flugzustand & Trimmung (E4) ----------------------------------------
 state = f5.trim(t7, target=f5.Velocity(9.0), control_bracket=(-8.0, 0.0))

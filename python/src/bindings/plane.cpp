@@ -1,5 +1,5 @@
 // Python bindings for the flow5 3D core: planes and plane polars read with the
-// existing XML readers (flow5-io-lib), conforming fuselage meshes and PlaneTask runs.
+// existing XML readers (flow5-io-lib) and conforming fuselage meshes; runs are in analysis.cpp.
 // Ownership and locking: see session.h.
 
 #include <algorithm>
@@ -22,10 +22,7 @@
 #include <flow5-io.h>
 #include <objects2d.h>
 #include <objects3d.h>
-#include <panelanalysis.h>
-#include <planeopp.h>
 #include <planepolar.h>
-#include <planetask.h>
 #include <planexfl.h>
 #include <wingxfl.h>
 
@@ -38,19 +35,8 @@ namespace flow5py
 namespace
 {
 
-constexpr int MAX_THREADS = 256;
-constexpr int MAX_OPPS_PER_RUN = 200; // each 3D point solves a dense panel system
 constexpr int MAX_GMSH_CURVATURE_ELEMENTS = 360;
 constexpr double MIN_FUSE_MESH_SIZE = 1.0e-3; // m; finer fuselage meshes make the dense panel solve impractical
-// PlanePolar::addPlaneOpPointData merges points closer than this; Objects3d::insertPlaneOpp
-// replaces (deletes) stored points closer than 0.0005 deg, which would leave this run's list dangling
-constexpr double OPP_ALPHA_MERGE_TOLERANCE = 1.0e-3; // deg
-
-struct PlaneOppResult
-{
-    double alpha, ctrl, velocity, cl, cd, cm;
-    std::vector<std::vector<double>> flap_moments; // [wing][flap], N.m about the hinge axis
-};
 
 PlaneHandle load_plane(std::string const &path, std::optional<std::string> const &name, bool thick_surfaces)
 {
@@ -195,86 +181,10 @@ PlanePolarData plane_polar_data(PlanePolarHandle const &handle)
     return data;
 }
 
-void validate_alphas(std::vector<double> const &alphas)
-{
-    if (alphas.empty() || alphas.size() > std::size_t(MAX_OPPS_PER_RUN))
-        throw std::invalid_argument("pass 1 to " + std::to_string(MAX_OPPS_PER_RUN) + " angles of attack");
-    if (!std::all_of(alphas.begin(), alphas.end(), [](double a) { return std::isfinite(a); }))
-        throw std::invalid_argument("angles of attack must be finite");
-    std::vector<double> sorted(alphas);
-    std::sort(sorted.begin(), sorted.end());
-    if (std::adjacent_find(sorted.begin(), sorted.end(),
-                           [](double a, double b) { return b - a < OPP_ALPHA_MERGE_TOLERANCE; }) != sorted.end())
-        throw std::invalid_argument("angles of attack must differ by at least " +
-                                    std::to_string(OPP_ALPHA_MERGE_TOLERANCE) + " deg");
-}
-
-std::vector<PlaneOppResult> collect_results(std::vector<PlaneOpp *> const &opps)
-{
-    std::vector<PlaneOppResult> results;
-    for (PlaneOpp const *opp : opps)
-    {
-        AeroForces const &af = opp->aeroForces();
-        PlaneOppResult result{opp->alpha(), opp->ctrl(), opp->QInf(), af.CL(), af.CD(), af.Cm(), {}};
-        for (int iw = 0; iw < opp->nWOpps(); ++iw)
-            result.flap_moments.push_back(opp->WOpp(iw).m_FlapMoment);
-        results.push_back(std::move(result));
-    }
-    return results;
-}
-
-std::vector<PlaneOppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
-                                      std::vector<double> const &alphas, int max_threads)
-{
-    PlaneXfl *plane = plane_handle.get();
-    PlanePolar *polar = polar_handle.get();
-    if (polar_handle.plane_name != plane_handle.name)
-        throw std::invalid_argument("polar '" + polar_handle.name + "' belongs to plane '" + polar_handle.plane_name +
-                                    "'");
-    if (!polar->isFixedSpeedPolar())
-        throw std::invalid_argument("only fixed-speed (type 1) plane polars are supported so far");
-    if (polar->bThinSurfaces() == plane_handle.thick_surfaces)
-        throw std::invalid_argument(std::string("the polar uses ") + (polar->bThinSurfaces() ? "thin" : "thick") +
-                                    " surfaces, but the plane mesh was built for the other kind (thick_surfaces)");
-    validate_alphas(alphas);
-    if (max_threads < 1 || max_threads > MAX_THREADS)
-        throw std::invalid_argument("max_threads must be in [1, " + std::to_string(MAX_THREADS) + "]");
-
-    auto task = std::make_unique<PlaneTask>();
-    task->outputToStdIO(false);
-    task->setKeepOpps(true); // hinge moments are only in the operating points, not in the polar
-    task->setObjects(plane, polar);
-    task->setComputeDerivatives(false);
-    task->setOppList(alphas);
-    PanelAnalysis::setMaxThreadCount(max_threads);
-    {
-        AnalysisGuard guard;
-        nb::gil_scoped_release release;
-        task->run();
-    }
-    std::vector<PlaneOppResult> results = collect_results(task->planeOppList());
-    for (PlaneOpp *opp : task->planeOppList()) // copied out: free the per-panel data now, not at reset()
-        Objects3d::deletePlaneOpp(opp);
-    return results;
-}
-
 } // namespace
 
 void bind_planes(nb::module_ &m)
 {
-    nb::class_<PlaneOppResult>(m, "PlaneOpp", "Results of one plane operating point (SI units, angles in deg).")
-        .def_ro("alpha", &PlaneOppResult::alpha)
-        .def_ro("ctrl", &PlaneOppResult::ctrl)
-        .def_ro("velocity", &PlaneOppResult::velocity, "Freestream speed [m/s].")
-        .def_ro("cl", &PlaneOppResult::cl)
-        .def_ro("cd", &PlaneOppResult::cd)
-        .def_ro("cm", &PlaneOppResult::cm)
-        .def_ro("flap_moments", &PlaneOppResult::flap_moments,
-                "Hinge moments [N.m] per wing and flap (left to right tip); > 0 pushes the trailing edge down.")
-        .def("__repr__", [](PlaneOppResult const &r) {
-            return "<flow5.PlaneOpp alpha=" + std::to_string(r.alpha) + " cl=" + std::to_string(r.cl) + ">";
-        });
-
     nb::class_<PlaneHandle>(m, "Plane", "Handle to a plane stored in the process-wide object database.")
         .def_static("from_xml", &load_plane, nb::arg("path"), nb::arg("name") = nb::none(),
                     nb::arg("thick_surfaces") = false,
@@ -326,9 +236,6 @@ void bind_planes(nb::module_ &m)
             return "<flow5.PlanePolar '" + h.name + "' of '" + h.plane_name + "'>";
         });
 
-    m.def("run_plane", &run_plane, nb::arg("plane"), nb::arg("polar"), nb::arg("alphas"), nb::arg("max_threads") = 1,
-          "Run a panel analysis of the plane at the given angles of attack [deg]. Results are stored in the polar "
-          "and returned per operating point; points that fail are missing. Releases the GIL while running.");
     m.def(
         "plane_names",
         []() {
