@@ -56,6 +56,7 @@ constexpr int OPERATING_RANGES = 4; // T6: velocity, alpha, beta, phi
 constexpr int INERTIA_RANGES = 3;   // T6: mass, CoG x, CoG z
 constexpr int STATE_SIZE = 4;
 constexpr int MODE_COUNT = 8;
+constexpr double READBACK_TOLERANCE = 1.0e-12; // relative; values the core derived from the plane again
 
 using Range = std::tuple<double, double>;
 using Point3 = std::tuple<double, double, double>;
@@ -96,11 +97,24 @@ struct OppResult
     std::optional<StabilityResult> stability;
 };
 
-xfl::enumAnalysisMethod analysis_method(std::string const &method)
+std::map<std::string, xfl::enumAnalysisMethod> const &method_names()
 {
     static std::map<std::string, xfl::enumAnalysisMethod> const methods{
         {"vlm1", xfl::VLM1},           {"vlm2", xfl::VLM2},         {"quads", xfl::QUADS},
         {"trilinear", xfl::TRILINEAR}, {"triuniform", xfl::TRIUNIFORM}};
+    return methods;
+}
+
+std::map<std::string, xfl::enumRefDimension> const &reference_names()
+{
+    static std::map<std::string, xfl::enumRefDimension> const dims{
+        {"projected", xfl::PROJECTED}, {"planform", xfl::PLANFORM}, {"custom", xfl::CUSTOM}};
+    return dims;
+}
+
+xfl::enumAnalysisMethod analysis_method(std::string const &method)
+{
+    auto const &methods = method_names();
     auto const it = methods.find(method);
     if (it == methods.end())
         throw std::invalid_argument("method must be one of vlm1, vlm2, quads, trilinear, triuniform");
@@ -109,8 +123,7 @@ xfl::enumAnalysisMethod analysis_method(std::string const &method)
 
 xfl::enumRefDimension reference_dimension(std::string const &reference)
 {
-    static std::map<std::string, xfl::enumRefDimension> const dims{
-        {"projected", xfl::PROJECTED}, {"planform", xfl::PLANFORM}, {"custom", xfl::CUSTOM}};
+    auto const &dims = reference_names();
     auto const it = dims.find(reference);
     if (it == dims.end())
         throw std::invalid_argument("reference must be one of projected, planform, custom");
@@ -264,6 +277,123 @@ PlanePolarHandle create_plane_polar(PlaneHandle const &plane_handle, std::string
     }
     Objects3d::insertPlanePolar(polar.release());
     return {plane->name(), name, g_session};
+}
+
+template <typename Key>
+std::string name_of(std::map<std::string, Key> const &names, Key key)
+{
+    for (auto const &[name, value] : names)
+        if (value == key)
+            return name;
+    throw std::invalid_argument("no case name for the core enumeration value " + std::to_string(int(key)));
+}
+
+
+std::vector<Range> ranges_of(std::vector<CtrlRange> const &ranges)
+{
+    std::vector<Range> out;
+    for (CtrlRange const &r : ranges)
+        out.emplace_back(r.ctrlMin(), r.ctrlMax());
+    return out;
+}
+
+void read_flaps(PlanePolar const *polar, PolarInput &in)
+{
+    for (int iw = 0; iw < polar->nFlapCtrls(); ++iw)
+    {
+        std::vector<double> angles;
+        for (int i = 0; i < polar->nFlapCtrls(iw); ++i)
+            angles.push_back(polar->flapCtrls(iw).value(i));
+        in.flap_angles.push_back(angles);
+    }
+    for (int ic = 0; ic < polar->nAVLCtrls(); ++ic)
+    {
+        AngleControl const &control = polar->AVLCtrl(ic);
+        std::vector<double> gains;
+        for (int i = 0; i < control.nValues(); ++i)
+            gains.push_back(control.value(i));
+        in.avl_controls.emplace_back(control.name(), gains);
+    }
+}
+
+bool same(double a, double b)
+{
+    return std::fabs(a - b) <= READBACK_TOLERANCE * std::max({1.0, std::fabs(a), std::fabs(b)});
+}
+
+/** Reference name as create_plane_polar takes it: "custom" unless the stored values are those set_reference derives. */
+std::string reference_input(PlanePolar const *polar, PlaneXfl const *plane)
+{
+    PolarInput derived;
+    derived.reference = name_of(reference_names(), polar->referenceDim());
+    derived.include_other_wing_areas = polar->bIncludeOtherWingAreas();
+    if (derived.reference == "custom")
+        return derived.reference;
+    PlanePolar reference;
+    set_reference(&reference, plane, derived);
+    bool const derivable = same(reference.referenceArea(), polar->referenceArea()) &&
+                           same(reference.referenceSpanLength(), polar->referenceSpanLength()) &&
+                           same(reference.referenceChordLength(), polar->referenceChordLength());
+    return derivable ? derived.reference : "custom";
+}
+
+/** True if the polar's mass, CoG and inertia tensor are those of the plane (T6 stores them explicitly). */
+bool has_plane_inertia(PlanePolar const *polar, PlaneXfl const *plane)
+{
+    if (polar->bAutoInertia())
+        return true;
+    PlanePolar plane_values;
+    plane_values.retrieveInertia(plane);
+    bool const same_cog = same(plane_values.CoG().x, polar->CoG().x) && same(plane_values.CoG().y, polar->CoG().y) &&
+                          same(plane_values.CoG().z, polar->CoG().z);
+    bool const same_tensor = same(plane_values.Ixx(), polar->Ixx()) && same(plane_values.Iyy(), polar->Iyy()) &&
+                             same(plane_values.Izz(), polar->Izz()) && same(plane_values.Ixz(), polar->Ixz());
+    return polar->isType6() && same(plane_values.mass(), polar->mass()) && same_cog && same_tensor;
+}
+
+/** The definition of a plane polar as the record create_plane_polar takes (case export). */
+PolarInput plane_polar_input(PlanePolarHandle const &handle)
+{
+    PlanePolar const *polar = handle.get();
+    auto const *plane = dynamic_cast<PlaneXfl const *>(Objects3d::plane(handle.plane_name));
+    if (!plane)
+        throw std::invalid_argument("plane '" + handle.plane_name + "' is not built from wings");
+    PolarInput in;
+    in.type = int(polar->type()) + 1;
+    in.method = name_of(method_names(), polar->analysisMethod());
+    in.thin_surfaces = polar->bThinSurfaces();
+    in.viscous = polar->isViscous();
+    in.viscous_on_the_fly = polar->isViscOnTheFly();
+    in.transition_at_hinge = polar->bTransAtHinge();
+    in.ncrit = polar->NCrit();
+    in.xtr_top = polar->XTrTop();
+    in.xtr_bot = polar->XTrBot();
+    in.velocity = polar->velocity();
+    in.alpha = polar->alphaSpec();
+    in.beta = polar->betaSpec();
+    in.phi = polar->phi();
+    in.density = polar->density();
+    in.kinematic_viscosity = polar->viscosity();
+    in.ground_effect = polar->bGroundEffect();
+    in.ground_height = polar->groundHeight();
+    in.reference = reference_input(polar, plane);
+    in.reference_area = polar->referenceArea();
+    in.reference_span = polar->referenceSpanLength();
+    in.reference_chord = polar->referenceChordLength();
+    in.include_other_wing_areas = polar->bIncludeOtherWingAreas();
+    in.plane_inertia = has_plane_inertia(polar, plane);
+    in.mass = polar->mass();
+    in.cog = {polar->CoG().x, polar->CoG().y, polar->CoG().z};
+    in.inertia_tensor = {polar->Ixx(), polar->Iyy(), polar->Izz(), polar->Ixz()};
+    read_flaps(polar, in);
+    if (polar->isType6())
+    {
+        in.operating_ranges = ranges_of(polar->m_OperatingRange);
+        in.inertia_ranges = ranges_of(polar->m_InertiaRange);
+        for (std::vector<CtrlRange> const &wing : polar->m_AngleRange)
+            in.angle_ranges.push_back(ranges_of(wing));
+    }
+    return in;
 }
 
 char const *running_variable(PlanePolar const *polar)
@@ -546,6 +676,9 @@ void bind_analysis(nb::module_ &m)
         .def("__repr__", [](OppResult const &r) {
             return "<flow5.PlaneOpp alpha=" + std::to_string(r.alpha) + " cl=" + std::to_string(r.cl) + ">";
         });
+
+    m.def("plane_polar_input", &plane_polar_input, nb::arg("polar"),
+          "Definition of a plane polar as the record create_plane_polar takes (case export); T7 flap_angles are gains.");
 
     m.def("create_plane_polar", &create_plane_polar, nb::arg("plane"), nb::arg("name"), nb::arg("spec"),
           "Create a plane polar of any type from a plain record. Prefer flow5.create_polar.");

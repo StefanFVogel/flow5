@@ -94,6 +94,14 @@ FoilHandle load_dat(std::string const &path, std::optional<std::string> const &n
     return store_foil(foil, name.value_or(foil->name()));
 }
 
+FoilHandle find_foil(std::string const &name)
+{
+    ensure_idle();
+    if (!Objects2d::foil(name))
+        throw std::invalid_argument("no foil named '" + name + "'");
+    return {name, g_session};
+}
+
 Array2d foil_coordinates(FoilHandle const &handle)
 {
     Foil const *foil = handle.get();
@@ -294,6 +302,7 @@ NB_MODULE(_core, m)
     nb::class_<FoilHandle>(m, "Foil", "Handle to a foil stored in the process-wide object database.")
         .def_static("naca", &make_naca, nb::arg("digits"), nb::arg("panels") = 100, nb::arg("name") = nb::none(),
                     "Create a NACA 4- or 5-digit foil and store it in the database.")
+        .def_static("find", &find_foil, nb::arg("name"), "Handle to an existing foil of the database by name.")
         .def_static("from_dat", &load_dat, nb::arg("path"), nb::arg("name") = nb::none(),
                     "Load a foil from a Selig-format .dat file and store it in the database.")
         .def_prop_ro("name", [](FoilHandle const &h) { return h.get()->name(); })
