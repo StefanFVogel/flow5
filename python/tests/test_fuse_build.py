@@ -3,18 +3,15 @@
 import numpy as np
 import pytest
 from test_plane_run import (
-    FOIL_BUNCHING,
     MAX_THREADS,
     PLANERUN4_ALPHAS,
-    PLANERUN4_FOIL_PANELS,
-    PLANERUN4_FOIL_POINTS,
-    PLANERUN4_FOILS,
     PLANERUN4_FUSE_CURVATURE,
     PLANERUN4_FUSE_MAX_SIZE,
     PLANERUN4_FUSE_MIN_SIZE,
     PLANERUN4_FUSE_WINGS,
     PLANERUN4_XML,
     REFERENCE,
+    make_planerun4_foils,
     read_csv,
     significant_digit_tolerance,
 )
@@ -66,8 +63,7 @@ FRAME_FIELDS = ("x", "points", "x_panels", "angle")
 
 def load_planerun4_plane() -> flow5.Plane:
     """Foils and plane of PlaneRun4 read from XML, with the default fuselage mesh."""
-    for name, digits in PLANERUN4_FOILS.items():
-        flow5.Foil.naca(digits, panels=PLANERUN4_FOIL_POINTS, name=name).repanel(PLANERUN4_FOIL_PANELS, FOIL_BUNCHING)
+    make_planerun4_foils()
     return flow5.Plane.from_xml(str(PLANERUN4_XML / "plane.xml"))
 
 
