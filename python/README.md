@@ -185,7 +185,7 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 
 ## Grenzen
 
-- `.dat` nur im Selig-Format; Lednicer-Dateien liest der Kern-Reader falsch (Zählzeile wird als Koordinate gelesen). Im Uhrzeigersinn notierte Dateien dreht der Kern nicht um (Orientierungsprüfung in `foil::readFoilFile` läuft vor `setBaseNodes`) – Upstream-Bug, hier nicht geändert.
+- `.dat` im Selig- oder Lednicer-Format (Zählzeile mit zwei ganzen Zahlen > 1); im Uhrzeigersinn notierte Dateien werden umgedreht. Passen die Lednicer-Zähler nicht zur Punktzahl, wird die Datei abgelehnt.
 - Höchstens 300 Knoten pro Profil (XFoil `IQX-2`); größere `.dat`-Dateien werden abgelehnt.
 - Höchstens 1000 Punkte pro `run_xfoil`/`run_foil`, bei T6 höchstens 100 Klappenwinkel pro Bereich (der Kern bricht sonst still ab); `step` wird wie im Kern als Betrag verwendet. Bei T4 ist die Re-Schrittweite mindestens 1. Nicht konvergierte Punkte fehlen in der Polare; der Kern bricht einen Lauf außerdem still ab, wenn XFoil die Einstellungen ablehnt (z. B. lokale Machzahl > 1 bei T2). `run_foil` warnt in beiden Fällen mit `MissingPointsWarning` (Details in `FoilResults.log`). `FoilResults.table` enthält alle Punkte der Polare, auch aus früheren Läufen.
 - Rümpfe nur aus XML. Höchstens 200 Punkte pro Lauf, Werte der Laufvariablen mindestens 1e-3 auseinander.
