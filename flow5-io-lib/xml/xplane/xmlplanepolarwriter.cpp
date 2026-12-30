@@ -213,11 +213,11 @@ void XmlPlanePolarWriter::writeWPolarData(PlanePolar const *pPlPolar)
                 QString str;
                 writeTextElement("Adjusted_velocity", pPlPolar->isAdjustedVelocity() ? "true" : "false");
 
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_OperatingRange.at(0).ctrlMin()*Units::mstoUnit(), pPlPolar->m_OperatingRange.at(0).ctrlMax()*Units::mstoUnit());
+                str = QString::asprintf("%g %g", pPlPolar->m_OperatingRange.at(0).ctrlMin()*Units::mstoUnit(), pPlPolar->m_OperatingRange.at(0).ctrlMax()*Units::mstoUnit());
                 writeTextElement("Velocity",  str);
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_OperatingRange.at(1).ctrlMin(), pPlPolar->m_OperatingRange.at(1).ctrlMax());
+                str = QString::asprintf("%g %g", pPlPolar->m_OperatingRange.at(1).ctrlMin(), pPlPolar->m_OperatingRange.at(1).ctrlMax());
                 writeTextElement("Alpha",  str);
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_OperatingRange.at(2).ctrlMin(), pPlPolar->m_OperatingRange.at(2).ctrlMax());
+                str = QString::asprintf("%g %g", pPlPolar->m_OperatingRange.at(2).ctrlMin(), pPlPolar->m_OperatingRange.at(2).ctrlMax());
                 writeTextElement("Beta",  str);
             }
             writeEndElement();
@@ -225,11 +225,11 @@ void XmlPlanePolarWriter::writeWPolarData(PlanePolar const *pPlPolar)
             writeStartElement("Inertia_range");
             {
                 QString str;
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_InertiaRange.at(0).ctrlMin()*Units::kgtoUnit(), pPlPolar->m_InertiaRange.at(0).ctrlMax()*Units::kgtoUnit());
+                str = QString::asprintf("%g %g", pPlPolar->m_InertiaRange.at(0).ctrlMin()*Units::kgtoUnit(), pPlPolar->m_InertiaRange.at(0).ctrlMax()*Units::kgtoUnit());
                 writeTextElement("Mass",  str);
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_InertiaRange.at(1).ctrlMin()*Units::mtoUnit(), pPlPolar->m_InertiaRange.at(1).ctrlMax()*Units::mtoUnit());
+                str = QString::asprintf("%g %g", pPlPolar->m_InertiaRange.at(1).ctrlMin()*Units::mtoUnit(), pPlPolar->m_InertiaRange.at(1).ctrlMax()*Units::mtoUnit());
                 writeTextElement("CoG_x", str);
-                str = QString::asprintf("%3.f %3.f", pPlPolar->m_InertiaRange.at(2).ctrlMin()*Units::mtoUnit(), pPlPolar->m_InertiaRange.at(2).ctrlMax()*Units::mtoUnit());
+                str = QString::asprintf("%g %g", pPlPolar->m_InertiaRange.at(2).ctrlMin()*Units::mtoUnit(), pPlPolar->m_InertiaRange.at(2).ctrlMax()*Units::mtoUnit());
                 writeTextElement("CoG_z", str);
             }
             writeEndElement();

@@ -61,7 +61,7 @@ Ergebnis von Issue #3 (Teil von Epic #1). Stand: flow5 v7.60, 2026-12-29. Alle A
 | Feste Klappenwinkel T1–T5, T8 | ✅ `PlanePolar::resizeFlapCtrls`, `flapCtrls(iw).setValue` | ✅ `<Flap_settings><Wing_N><flap_k>` (Lesen `xmlplanepolarreader.cpp:267`, Schreiben `xmlplanepolarwriter.cpp:187`) ▶ | – |
 | Klappen-Verstärkung T7 | ✅ wie oben, Wert = °/Steuereinheit | ✅ `<Flap_settings>` ▶ | – |
 | Mischungen / AVL-Controls (T7) | ✅ `addAVLControl(AngleControl(name, gains))` | ✅ `<AVL_controls><Control><Name>/<gains>`; geschrieben nur für T7 ▶ | – |
-| Klappen-Bereiche T6 | ✅ `m_AngleRange` (öffentliches Member), `resetAngleRanges` | ✅ `<Angle_range>` – Schreiben mit Genauigkeitsverlust bei `Operating_range`/`Inertia_range` (#9) | – |
+| Klappen-Bereiche T6 | ✅ `m_AngleRange` (öffentliches Member), `resetAngleRanges` | ✅ `<Angle_range>`; `Operating_range`/`Inertia_range` seit #9 mit `%g` geschrieben (vorher ganzzahlig gerundet) | – |
 | Klappen-Sweep 3D | ✅ T1-Polaren je Winkel ▶, T6, T7 ▶ | ✅ über mehrere Polar-Dateien | – |
 | Trimmung α(δ) | ✅ T7 ▶ | ✅ (T7-Polare) | – |
 | Klappenwinkel für Ziel-Flugzustand | ❌ (Python, s. o.) | ❌ | ❌ |
