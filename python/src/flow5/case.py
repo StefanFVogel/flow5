@@ -41,8 +41,14 @@ from flow5.analysis import (
 )
 from flow5.flap_sweep import SweepPolar
 from flow5.geometry import (
+    DEFAULT_BUNCH_DISTRIBUTION,
+    DEFAULT_FUSE_HOOP_PANELS,
+    DEFAULT_FUSE_X_PANELS,
+    DEFAULT_NURBS_DEGREE,
     DEFAULT_X_PANELS,
     DEFAULT_Y_PANELS,
+    Frame,
+    FuseSpec,
     PanelDistribution,
     PointMass,
     Section,
@@ -56,6 +62,7 @@ DEFAULT_HINGE_Y = 0.5
 YAML_SUFFIXES = (".yaml", ".yml")
 
 Vector3 = tuple[float, float, float]
+FramePoint = tuple[float, float]
 Range = tuple[float, float]
 PolarSpecClass = type[PlanePolarSpec]
 JsonValue = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
@@ -155,14 +162,48 @@ class WingCase(CaseRecord):
 
 
 @dataclass(frozen=True, kw_only=True)
+class FrameCase(CaseRecord):
+    """Fuselage frame as ``flow5.Frame``: control points (y, z) [m] of the right half, from the top to the keel."""
+
+    x: float
+    points: tuple[FramePoint, ...]
+    x_panels: int = 1
+    angle: float = 0.0
+
+
+@dataclass(frozen=True, kw_only=True)
+class FuseCase(CaseRecord):
+    """NURBS fuselage as ``flow5.FuseSpec``: frames from nose to tail, all with the same number of points.
+
+    The plane gets the core's default fuselage mesh; a mesh conforming to the wings (``Plane.mesh_fuse``)
+    is not part of the case.
+    """
+
+    name: str
+    frames: tuple[FrameCase, ...]
+    position: Vector3 = (0.0, 0.0, 0.0)
+    x_panels: int = DEFAULT_FUSE_X_PANELS
+    hoop_panels: int = DEFAULT_FUSE_HOOP_PANELS
+    u_degree: int = DEFAULT_NURBS_DEGREE
+    v_degree: int = DEFAULT_NURBS_DEGREE
+    u_edge_weight: float = 1.0
+    v_edge_weight: float = 1.0
+    bunch_amplitude: float = 0.0
+    bunch_distribution: float = DEFAULT_BUNCH_DISTRIBUTION
+    structural_mass: float = 0.0
+    point_masses: tuple[PointMassCase, ...] = ()
+
+
+@dataclass(frozen=True, kw_only=True)
 class PlaneCase(CaseRecord):
-    """Plane built from ``wings`` or read from an existing flow5 plane ``xml`` file (not both).
+    """Plane built from ``wings`` (and an optional ``fuse``) or read from an existing flow5 plane ``xml`` file.
 
     A plane XML references its foils by name and carries no hinges: list the foils in the case.
     """
 
     name: str
     wings: tuple[WingCase, ...] = ()
+    fuse: FuseCase | None = None
     point_masses: tuple[PointMassCase, ...] = ()
     thick_surfaces: bool = False
     xml: str | None = None
@@ -613,6 +654,17 @@ def _point_mass(case: PointMassCase) -> PointMass:
     return PointMass(case.mass, case.position, case.tag)
 
 
+def fuse_spec(case: FuseCase, path: str = "plane.fuse") -> FuseSpec:
+    """Fuselage description of a fuselage case, checked without the core."""
+    frames = []
+    for i, frame in enumerate(case.frames):
+        with _at(f"{path}.frames[{i}]"):
+            frames.append(_construct(Frame, _fields(frame)))
+    with _at(path):
+        values = _fields(case) | {"frames": frames, "point_masses": [_point_mass(m) for m in case.point_masses]}
+        return _construct(FuseSpec, values)
+
+
 def build_plane_case(case: PlaneCase, path: str = "plane") -> Plane:
     """Create a plane in the core from wings or from its XML file; the foils must exist.
 
@@ -621,13 +673,16 @@ def build_plane_case(case: PlaneCase, path: str = "plane") -> Plane:
     """
     if bool(case.wings) == (case.xml is not None):
         raise CaseError(path, "give exactly one of wings or xml")
+    if case.xml is not None and case.fuse is not None:
+        raise CaseError(f"{path}.fuse", "a plane read from xml takes its fuselage from the file")
     if case.xml is not None:
         with _at(f"{path}.xml"):
             return Plane.from_xml(case.xml, case.name, case.thick_surfaces)
     _check_foils_exist(case, path)
     wings, masses = plane_specs(case, path)
+    fuse = fuse_spec(case.fuse, f"{path}.fuse") if case.fuse is not None else None
     with _at(path):
-        return build_plane(case.name, wings, masses, case.thick_surfaces)
+        return build_plane(case.name, wings, masses, case.thick_surfaces, fuse)
 
 
 def _check_foils_exist(case: PlaneCase, path: str) -> None:
