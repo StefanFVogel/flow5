@@ -1,14 +1,17 @@
 """MCP server (#7): the tools over an in-memory client, at the FlyingWingFlaps reference case."""
 
+import base64
 import json
 import math
+import struct
+import sys
 import time
 from pathlib import Path
 
 import anyio
 import pytest
 from mcp.client import Client
-from mcp_types import CallToolResult, TextResourceContents
+from mcp_types import BlobResourceContents, CallToolResult, ImageContent, TextResourceContents
 from test_analysis import LEFT, RIGHT, printed_tolerance
 from test_geometry import ELEVON_FOIL, NX_PANELS, ROOT_FOIL, build_flying_wing
 from test_plane_run import (
@@ -25,8 +28,12 @@ from test_plane_run import (
 import flow5
 from flow5 import case
 from flow5.mcp_server import create_server
+from flow5.mcp_server import result_documents, server
 from flow5.mcp_server.chunked_run import ChunkedRun
+from flow5.mcp_server.result_plot import PlotAxes, ResultPlotter
+from flow5.mcp_server.session import StoredResult
 from flow5.mcp_server.workspace import Workspace
+from flow5.serialize import Table
 
 pytestmark = pytest.mark.anyio
 
@@ -70,6 +77,9 @@ WING = {
 PAYLOAD = {"mass": 0.45, "position": [0.21, 0.0, 0.0], "tag": "Payload"}
 REFERENCE_COLUMNS = (("cl", "CL"), ("cm", "Cm"), (HINGE_LEFT, "HM_left"), (HINGE_RIGHT, "HM_right"))
 T1_AT_15 = {"name": "T1 15 m/s", "type": "fixed_speed", "velocity": 15.0}
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+PLOT_WIDTH_PX = 640  # 6.4 in at 100 dpi
+SWEEP_ALPHAS = [0.0, SWEEP_ALPHA]
 
 
 @pytest.fixture
@@ -130,6 +140,21 @@ async def build_reference_plane(client: Client) -> dict:
     for foil in FOILS:
         await call(client, "create_foil", foil=foil)
     return await call(client, "build_plane", plane={"name": PLANE, "wings": [WING], "point_masses": [PAYLOAD]})
+
+
+async def sweep_elevons_of_project(client: Client, alphas: list[float], **options: object) -> dict:
+    """Load the project and sweep both elevons over ELEVON_ANGLES on a T1 polar at 15 m/s."""
+    await call(client, "load_file", path=PROJECT)
+    base = await call(client, "create_polar", plane=PLANE, polar=T1_AT_15)
+    return await call(
+        client,
+        "sweep_flaps",
+        polar=base["polar"],
+        deflections=ELEVON_ANGLES,
+        values=alphas,
+        gains=BOTH_ELEVONS,
+        **options,
+    )
 
 
 async def test_tools_are_described(workspace: Workspace) -> None:
@@ -296,17 +321,7 @@ async def test_time_limit_keeps_computed_points(workspace: Workspace) -> None:
 
 async def test_sweep_time_limit_stops_between_deflections(workspace: Workspace) -> None:
     async with Client(create_server(workspace)) as client:
-        await call(client, "load_file", path=PROJECT)
-        base = await call(client, "create_polar", plane=PLANE, polar=T1_AT_15)
-        sweep = await call(
-            client,
-            "sweep_flaps",
-            polar=base["polar"],
-            deflections=ELEVON_ANGLES,
-            values=[SWEEP_ALPHA],
-            gains=BOTH_ELEVONS,
-            timeout_s=1e-9,
-        )
+        sweep = await sweep_elevons_of_project(client, [SWEEP_ALPHA], timeout_s=1e-9)
     assert sweep["incomplete"] == "timeout"
     assert sweep["deflections_run"] == ELEVON_ANGLES[:1] and sweep["skipped"] == ELEVON_ANGLES[1:]
 
@@ -315,7 +330,7 @@ async def test_results_as_resources_and_exported_files(workspace: Workspace) -> 
     async with Client(create_server(workspace)) as client:
         await call(client, "load_file", path=PROJECT)
         run = await call(client, "run_polar", polar=T1_ID, values=FLYING_WING_ALPHAS)
-        csv_uri, json_uri = run["resources"]
+        csv_uri, json_uri = run["resources"][:2]
         csv_text = await resource_text(client, csv_uri)
         document = json.loads(await resource_text(client, json_uri))
         await call(client, "export", kind="result_csv", path="polar.csv", object_id=run["result_id"])
@@ -374,3 +389,68 @@ async def test_cancellation_finishes_the_running_step_and_skips_the_rest() -> No
         await run.step(slow_step, "first")
         await run.step(slow_step, "second")
     assert scope.cancelled_caught and finished == [1]
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    assert data.startswith(PNG_SIGNATURE)
+    return struct.unpack(">II", data[16:24])
+
+
+def plot_size(result: CallToolResult) -> tuple[int, int]:
+    """Pixel size of the single PNG image a plot_result call returns."""
+    image = result.content[0]
+    assert not result.is_error and isinstance(image, ImageContent) and image.mime_type == "image/png"
+    return png_size(base64.b64decode(image.data))
+
+
+async def test_flap_sweep_cm_plot_without_display(workspace: Workspace) -> None:
+    """Acceptance of #29: Cm over the elevon deflection of the flying wing as an image, rendered with Agg."""
+    async with Client(create_server(workspace)) as client:
+        sweep = await sweep_elevons_of_project(client, SWEEP_ALPHAS)
+        plotted = await client.call_tool("plot_result", {"result_id": sweep["result_id"]})
+        resource = (await client.read_resource(sweep["resources"][2])).contents[0]
+        hinge_plot = await client.call_tool("plot_result", {"result_id": sweep["result_id"], "y": [HINGE_LEFT, "cl"]})
+
+    assert sweep["resources"][2] == f"flow5://results/{sweep['result_id']}.png"
+    width, height = plot_size(plotted)
+    assert width == PLOT_WIDTH_PX and plot_size(hinge_plot)[1] > height
+    assert isinstance(resource, BlobResourceContents) and resource.mime_type == "image/png"
+    assert png_size(base64.b64decode(resource.blob)) == (width, height)
+    assert "matplotlib.pyplot" not in sys.modules
+
+
+def test_default_plot_of_a_flap_sweep_is_cm_over_deflection_per_alpha() -> None:
+    table: Table = {"deflection": [-1.0, 1.0, -1.0, 1.0], "alpha": [0.0, 0.0, 4.0, 4.0], "cl": [0.1] * 4, "cm": [0.0] * 4}
+    sweep = StoredResult("r1", "flap sweep", "P/T1", table)
+    response = StoredResult("r2", "time response", "r1", {"time": [0.0, 0.1], "u": [0.0, 0.1], "q": [0.0, 0.0]})
+    plotter = ResultPlotter()
+
+    assert plotter.default_axes(sweep) == PlotAxes("deflection", ("cm",), "alpha")
+    assert plotter.axes(sweep, "alpha", ["cl"], None) == PlotAxes("alpha", ("cl",), None)
+    assert plotter.default_axes(response) == PlotAxes("time", ("u", "q"), None)
+    many_alphas = StoredResult("r3", "polar run", "P/T1", {"alpha": [float(a) for a in range(13)], "cl": [0.1] * 13})
+    with pytest.raises(ValueError, match="more than 12 values"):
+        plotter.axes(many_alphas, "cl", ["cl"], "alpha")
+
+
+async def test_plot_errors_name_the_columns(workspace: Workspace) -> None:
+    async with Client(create_server(workspace)) as client:
+        await call(client, "load_file", path=PROJECT)
+        run = await call(client, "run_polar", polar=T1_ID, values=[0.0])
+        unknown = await call_error(client, "plot_result", result_id=run["result_id"], y=["lift"])
+        missing = await call_error(client, "plot_result", result_id="r99")
+
+    assert "unknown column 'lift'" in unknown and "alpha, beta" in unknown
+    assert "unknown result 'r99'" in missing
+
+
+async def test_server_runs_without_matplotlib(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "plotting_available", lambda: False)
+    monkeypatch.setattr(result_documents, "plotting_available", lambda: False)
+    async with Client(create_server(workspace)) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+        await call(client, "load_file", path=PROJECT)
+        run = await call(client, "run_polar", polar=T1_ID, values=[0.0])
+
+    assert "plot_result" not in names and "get_results" in names
+    assert [uri.rsplit(".", 1)[1] for uri in run["resources"]] == ["csv", "json"]
