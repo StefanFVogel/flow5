@@ -23,7 +23,79 @@ opps = flow5.run_plane(plane, wpolar, [float(a) for a in range(-3, 14)], max_thr
 wpolar.data()["CL"]          # alle Variablen des Kerns, Schlüssel = flow5-Variablennamen
 ```
 
+Geometrie ohne XML (#5, deklarativ: Beschreibung → einmal gebautes Kern-Flugzeug; Änderung = neues Flugzeug):
+
+```python
+root = flow5.Foil.naca(10, panels=200, name="NACA 0010"); root.repanel(150, 0.7)
+elevon = flow5.Foil.naca(10, panels=200, name="NACA 0010 elevon"); elevon.repanel(150, 0.7)
+elevon.set_te_flap(0.75)                                    # Scharnier am Profil
+wing = flow5.WingSpec("Main wing", structural_mass=0.40, sections=[
+    flow5.Section(y=0.00, chord=0.30, foil=root, ny=7),
+    flow5.Section(y=0.40, chord=0.24, offset=0.18, twist=-1.0, foil=elevon, ny=13),
+    flow5.Section(y=1.00, chord=0.15, offset=0.45, twist=-4.0, foil=elevon, ny=13),
+])
+plane = flow5.build_plane("Flying wing", [wing], [flow5.PointMass(0.45, (0.21, 0, 0), "Payload")])
+plane.flaps        # [<flow5.Flap 'Main wing_flap_1' (left)>, <flow5.Flap 'Main wing_flap_2' (right)>]
+```
+
+Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`. Rümpfe gibt es nur über XML (`Plane.from_xml`); ein Rumpf-Baukasten ist ein Folge-Issue (Entscheidung E7, `docs/python-api.md`).
+
+Polaren aller Typen ohne XML (#5, eine Klasse je Typ). Klappen werden über ihren Kern-Namen (`plane.flaps`) oder als `(flügel, index)` angegeben:
+
+```python
+pitch = flow5.Mix("pitch", {"Main wing_flap_1": 1.0, "Main wing_flap_2": 1.0})
+roll = flow5.Mix("roll", {"Main wing_flap_1": 1.0, "Main wing_flap_2": -1.0})
+t1 = flow5.create_polar(plane, flow5.FixedSpeedPolar(velocity=15.0, flaps={"Main wing_flap_1": -3, "Main wing_flap_2": -3}), "T1")
+res = flow5.run(plane, t1, [0.0, 2.0, 4.0])
+res.table["cl"], res.points[0].span[0]["cl"], res.to_dataframe()   # pandas optional: pip install flow5[dataframe]
+t7 = flow5.create_polar(plane, flow5.StabilityPolar(flap_gains=pitch, controls=[pitch, roll]), "T7")
+trim = flow5.run(plane, t7, [-6, -4, -2, 0])     # Steuerwert = Elevon-Winkel; Punkte ohne Trimmlösung fehlen
+trim.points[0].stability.control_derivatives[0]["Mde"], trim.points[0].stability.eigenvalues
+```
+
+| Klasse | Typ | Laufvariable von `run` |
+|---|---|---|
+| `FixedSpeedPolar(velocity, beta, flaps)` | T1 | α [°] |
+| `FixedLiftPolar(beta, flaps)` | T2 | α, V aus Auftrieb = Gewicht |
+| `GlidePolar(beta, flaps)` | T3 | α, V aus Gleitflug-Gleichgewicht |
+| `FixedAlphaPolar(alpha, beta, flaps)` | T4 | V [m/s] |
+| `SideslipPolar(alpha, velocity, flaps)` | T5 | β [°] |
+| `ControlPolar(velocity, alpha, beta, phi, mass, cog_x, cog_z, tilt, flaps)` – (min, max)-Bereiche | T6 | t ∈ [0, 1] |
+| `StabilityPolar(flap_gains, controls)` | T7 | Steuerwert c, Klappe = Verstärkung · c |
+| `OperatingPointsPolar(flaps)` | T8 | `run_points`: (α, β, V) |
+
+Gemeinsame Optionen (`PlanePolarSpec`): `method` (`vlm1`, `vlm2`, `quads`, `trilinear`, `triuniform`), `viscous_drag` (`none` = Vorgabe, `interpolated`, `on_the_fly`), `ncrit`, `xtr_top/bot`, `density`, `kinematic_viscosity`, `ground_height` (Bodeneffekt), `reference` (`projected`/`planform` aus dem Flugzeug, `custom` mit `reference_dimensions`), `inertia` (Vorgabe: Massen des Flugzeugs). `thin_surfaces` folgt dem Mesh des Flugzeugs. Ergebnisse je Punkt (`PlaneOpp`): α, β, φ, Steuerwert, V, Masse, CL, CD (induziert/viskos), CY, Croll, Cm, Cn, Scharniermomente, Spannweitenverteilungen je Flügel; bei T7 zusätzlich `stability` mit Stabilitäts- und Steuerableitungen, Zustandsmatrizen, Eigenwerten und -vektoren.
+
 Klappen: Scharnier am Profil (`Foil.set_te_flap(0.75)`), Winkel an der Polare (`PlanePolar.set_flap_angles(wing, [links, …, rechts])`, + = Hinterkante unten, Konventionen in `docs/flaps.md`). Scharniermomente stehen in `PlaneOpp.flap_moments`.
+
+Trimmung und Zeitantwort (#5, über T7-Polaren). `trim` sucht den Steuerwert, bei dem der Kern-Trimmpunkt ein Ziel erreicht (Geschwindigkeit, CL oder α); jeder Funktionswert ist ein echter T7-Lauf:
+
+```python
+state = flow5.trim(plane, t7, flow5.Velocity(8.0), bracket=(-6.0, -1.0))   # Vorzeichenwechsel im Intervall nötig
+state.control, state.alpha, state.velocity, state.flaps                     # Klappenwinkel = Verstärkung · Steuerwert
+state = flow5.trimmed_state(plane, t7, -3.0)                                # Trimmpunkt zu festem Steuerwert
+pulse = [(0, 0), (0.5, 1), (1.5, 1), (2, 0)]                                # (t [s], Steuerwert-Abweichung), ab dem letzten Punkt 0
+resp = state.forced_response({"pitch": pulse}, duration=5.0, dt=0.01)       # längs: u w q theta (SI/rad)
+resp.time, resp["q"]
+lat = state.forced_response({"roll": pulse, "pitch": [(0, 0), (1, 0.5), (5, 0.5)]}, 5.0, 0.01, longitudinal=False)
+lat["p"]                                                                     # seitlich: v p r phi; zwei Controls überlagert
+state.initial_response((1.0, 0.0, 0.0, 0.0), duration=5.0, dt=0.01)
+state.modal_response(mode=0, duration=5.0, dt=0.01), state.mode_position(mode=0, t=0.5)
+```
+
+`flow5.TrimSolver(plane, t7)` hält dieselbe Suche für mehrere Ziele bereit (`solve`, `state_at`). Ohne Trimmlösung (Nurflügel: Elevon > 0) oder ohne Vorzeichenwechsel im Intervall wirft `trim` `ValueError`. Mehrere Controls: Der Kern rechnet eins pro Lauf; das System ist linear, die Summe der Einzelläufe ist die Antwort auf alle Eingaben zugleich (`docs/time-response.md`). Längs (`longitudinal=True`, Vorgabe) und seitlich werden getrennt gerechnet, weniger als 10⁶ Schritte (`stability::MAXTIMESTEPS`). Alle Antworten liefern Werte für t = 0, dt, …, Dauer und brechen ab, sobald ein Zustand 1e10 übersteigt. Jeder Trimm-Schritt ist ein Lauf und hängt seinen Punkt an die Polare an.
+
+Projektdateien und XML (#5, E7) gehen nur über die vorhandenen Reader und Writer des Kerns:
+
+```python
+flow5.save_project("flying_wing.fl5")             # alles: Profile mit Scharnieren, Polaren, Flugzeuge, Klappen, Ergebnisse
+contents = flow5.load_project("flying_wing.fl5")  # ersetzt die Datenbank wie reset(); alte Handles werden ungültig
+contents.foils, contents.polars, contents.planes, contents.plane_polars
+plane.to_xml("plane.xml")                         # wie der XML-Export der GUI: Profile per Name + "<Profil>.dat" daneben
+t1.to_xml("t1.xml")                               # Polar-Definition wie der XML-Export der GUI
+```
+
+Das `.fl5`-Format ist das der GUI. Nach dem Laden werden alle Flugzeuge mit derselben Mesh-Art vernetzt (`thick_surfaces` wie bei `Plane.from_xml`); laufen können nur die Polaren dieser Art. Flugzeuge aus STL-Dateien und externe Polaren bekommen kein Handle. Scheitert das Laden, ist die Datenbank leer; abgeschnittene Dateien erkennt der Kern-Reader nicht immer. `Plane.to_xml` schreibt zusätzlich jedes Profil als `<Profilname>.dat` neben das XML (überschreibt vorhandene Dateien; Profilnamen mit Pfadtrennern werden abgelehnt, jede Datei wird nach dem Schreiben geprüft); Scharniere stehen in keiner der beiden Dateien, nur im `.fl5`. Der Kern-Roundtrip ist nicht bitgleich: Im Referenzfall weichen Neuberechnungen nach dem Laden relativ um etwa 1,5e-6 (CL) bzw. 7e-5 (α_trim) ab; gespeicherte Ergebnisse bleiben unverändert. Ein Notebook, das FlyingWingFlaps vollständig in Python nachbaut, liegt unter `examples/flying_wing_flaps.ipynb`.
 
 ## Bauen (Linux, Build-Variante A)
 
@@ -49,13 +121,15 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 - `.dat` nur im Selig-Format; Lednicer-Dateien liest der Kern-Reader falsch (Zählzeile wird als Koordinate gelesen). Im Uhrzeigersinn notierte Dateien dreht der Kern nicht um (Orientierungsprüfung in `foil::readFoilFile` läuft vor `setBaseNodes`) – Upstream-Bug, hier nicht geändert.
 - Höchstens 300 Knoten pro Profil (XFoil `IQX-2`); größere `.dat`-Dateien werden abgelehnt.
 - Höchstens 1000 Anstellwinkel pro `run_xfoil`; `step` wird wie im Kern als Betrag verwendet.
-- Flugzeuge nur aus XML (kein Python-Baukasten für Flügel/Rumpf); `PlaneTask` nur für Typ-1-Polaren, höchstens 200 verschiedene α pro Lauf. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
+- Rümpfe nur aus XML. Höchstens 200 Punkte pro Lauf, Werte der Laufvariablen mindestens 1e-3 auseinander.
+- T6 dreht das Mesh um α, der Nachlauf bleibt in x-Richtung (`PlaneTask::T6Loop`). Bei α ≠ 0 weicht T6 daher etwas von T1 ab (Referenzfall: 0,3 % in CL bei α = 6°); bei α = 0 sind beide gleich.
+- Interpolierter viskoser Widerstand ignoriert Klappenausschläge (#9); `create_polar` warnt dann. Bei T6 und T7 übergibt der Kern auch dem „on the fly“ berechneten viskosen Widerstand die gespeicherten Klappenwerte (bei T7 die Verstärkungen, bei T6 null) statt der tatsächlichen Ausschläge (`PlaneTask`, #9); `create_polar` warnt auch dann. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
 - Die Referenzmaße der Polare kommen unverändert aus dem XML (wie in `PlaneRun4`), sie werden nicht aus dem Flugzeug neu berechnet.
 - `PlaneRun4`s Polar-XML enthält Klappenwinkel im Format `<Flaps>`, das der Reader nicht kennt; der Lauf ist daher ohne Klappen (#9).
 
 ## Tests
 
-`tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
+`tests/test_analysis.py` erzeugt alle Polartypen ohne XML. Für FlyingWingFlaps gilt: T1-Sweep und T7-Trimmtabelle (α_trim, V_trim, CL, Mde/Lde für „pitch“ und „roll“) liegen innerhalb der Rundung der C++-Ausgabe (`reference/flying_wing_t7.csv`). T2–T6 und T8 werden gegeneinander geprüft: Gleichgewicht, gleiche Beiwerte bei gleichem α, Antisymmetrie in β, T6-Bereichsenden = T1. `tests/test_flight_state.py` prüft den Trimmpunkt bei δ = −3° gegen die C++-Ausgabe (α, V, alle 8 Eigenwerte) und die Trimm-Inverse für alle drei Ziele. Die Zeitantworten werden gegen unabhängige NumPy-Rechnungen geprüft: Zwangsantwort und Überlagerung gegen RK4 mit allen Eingaben zugleich, Anfangs- und Modalantwort gegen die Eigenlösung, Modenposition per Differenzenquotient gegen den Modalzustand. `tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
 
 ```bash
 tools/headless/run.sh tools/headless/run_examples.sh XFoilRun

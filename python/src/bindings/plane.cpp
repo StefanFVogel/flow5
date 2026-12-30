@@ -1,8 +1,12 @@
 // Python bindings for the flow5 3D core: planes and plane polars read with the
-// existing XML readers (flow5-io-lib), conforming fuselage meshes and PlaneTask runs.
+// existing XML readers (flow5-io-lib) and conforming fuselage meshes; runs are in analysis.cpp.
 // Ownership and locking: see session.h.
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -11,6 +15,7 @@
 #include <tuple>
 #include <vector>
 
+#include <QFile>
 #include <gmsh.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -22,13 +27,13 @@
 #include <flow5-io.h>
 #include <objects2d.h>
 #include <objects3d.h>
-#include <panelanalysis.h>
-#include <planeopp.h>
 #include <planepolar.h>
-#include <planetask.h>
 #include <planexfl.h>
 #include <wingxfl.h>
+#include <xmlplanepolarwriter.h>
+#include <xmlplanewriter.h>
 
+#include "plane_handles.h"
 #include "session.h"
 
 namespace flow5py
@@ -37,66 +42,8 @@ namespace flow5py
 namespace
 {
 
-constexpr int MAX_THREADS = 256;
-constexpr int MAX_OPPS_PER_RUN = 200; // each 3D point solves a dense panel system
 constexpr int MAX_GMSH_CURVATURE_ELEMENTS = 360;
 constexpr double MIN_FUSE_MESH_SIZE = 1.0e-3; // m; finer fuselage meshes make the dense panel solve impractical
-// PlanePolar::addPlaneOpPointData merges points closer than this; Objects3d::insertPlaneOpp
-// replaces (deletes) stored points closer than 0.0005 deg, which would leave this run's list dangling
-constexpr double OPP_ALPHA_MERGE_TOLERANCE = 1.0e-3; // deg
-
-struct PlaneHandle
-{
-    std::string name;
-    bool thick_surfaces; // mesh type built by makePlane(); the polar must match
-    std::uint64_t session;
-
-    PlaneXfl *get() const
-    {
-        ensure_idle();
-        auto *plane = session == g_session ? dynamic_cast<PlaneXfl *>(Objects3d::plane(name)) : nullptr;
-        if (!plane)
-            throw std::runtime_error("plane '" + name + "' no longer exists (deleted or session reset)");
-        return plane;
-    }
-};
-
-struct PlanePolarHandle
-{
-    std::string plane_name;
-    std::string name;
-    std::uint64_t session;
-
-    PlanePolar *get() const
-    {
-        ensure_idle();
-        Plane const *plane = session == g_session ? Objects3d::plane(plane_name) : nullptr;
-        PlanePolar *polar = plane ? Objects3d::wPolar(plane, name) : nullptr;
-        if (!polar)
-            throw std::runtime_error("plane polar '" + name + "' of plane '" + plane_name +
-                                     "' no longer exists (deleted or session reset)");
-        return polar;
-    }
-};
-
-struct PlaneOppResult
-{
-    double alpha, ctrl, velocity, cl, cd, cm;
-    std::vector<std::vector<double>> flap_moments; // [wing][flap], N.m about the hinge axis
-};
-
-void ensure_foils_exist(PlaneXfl const *plane)
-{
-    for (int iw = 0; iw < plane->nWings(); ++iw)
-    {
-        WingXfl const *wing = plane->wingAt(iw);
-        for (int is = 0; is < wing->nSections(); ++is)
-            for (std::string const &foil : {wing->leftFoilName(is), wing->rightFoilName(is)})
-                if (!Objects2d::foilExists(foil))
-                    throw std::invalid_argument("wing '" + wing->name() + "' uses foil '" + foil +
-                                                "', which is not in the database; create it first");
-    }
-}
 
 PlaneHandle load_plane(std::string const &path, std::optional<std::string> const &name, bool thick_surfaces)
 {
@@ -110,12 +57,11 @@ PlaneHandle load_plane(std::string const &path, std::optional<std::string> const
     if (plane_name.empty() || Objects3d::plane(plane_name))
         throw std::invalid_argument(plane_name.empty() ? "plane name must not be empty"
                                                        : "a plane named '" + plane_name + "' already exists");
+    plane->setName(plane_name);
+    ensure_unique_wing_names(plane.get());
     ensure_foils_exist(plane.get());
 
-    plane->setName(plane_name);
-    plane->makePlane(thick_surfaces, false, true); // triangular mesh, default (non-conforming) fuselage mesh
-    Objects3d::insertPlane(plane.release());
-    return {plane_name, thick_surfaces, g_session};
+    return store_plane(plane.release(), thick_surfaces);
 }
 
 // started on first use; the OpenBLAS build has no MKL threading conflict (see PlaneRun4)
@@ -169,6 +115,76 @@ std::vector<int> flap_counts(PlaneXfl const *plane)
     for (int iw = 0; iw < plane->nWings(); ++iw)
         counts.push_back(plane->wingAt(iw)->nFlaps());
     return counts;
+}
+
+template <typename Writer, typename Write> void write_xml_file(std::string const &path, Write const &write)
+{
+    QFile file(QString::fromStdString(path));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        throw std::runtime_error("cannot open " + path + " for writing");
+    Writer writer(file);
+    write(writer);
+    bool const failed = writer.hasError();
+    file.close();
+    if (failed || file.error() != QFileDevice::NoError)
+        throw std::runtime_error("writing " + path + " failed");
+}
+
+std::set<std::string> plane_foil_names(PlaneXfl const *plane)
+{
+    std::set<std::string> names;
+    for (int iw = 0; iw < plane->nWings(); ++iw)
+        for (int is = 0; is < plane->wingAt(iw)->nSections(); ++is)
+            names.insert({plane->wingAt(iw)->leftFoilName(is), plane->wingAt(iw)->rightFoilName(is)});
+    return names;
+}
+
+void ensure_safe_file_name(std::string const &foil)
+{
+    bool const unsafe = foil.empty() || foil == "." || foil == ".." ||
+                        foil.find_first_of(std::string("/\\:\0", 4)) != std::string::npos;
+    if (unsafe)
+        throw std::invalid_argument("foil name '" + foil + "' cannot be used as a file name for the XML export");
+}
+
+std::string without_carriage_returns(std::string text)
+{
+    std::erase(text, '\r');
+    return text;
+}
+
+/** The writer silently skips foil files it cannot open; compare each file with the foil instead. */
+void ensure_foil_files_written(std::filesystem::path const &directory, std::set<std::string> const &foils)
+{
+    for (std::string const &name : foils)
+    {
+        std::string expected;
+        Objects2d::foil(name)->exportFoilToDat(expected);
+        std::filesystem::path const file = directory / (name + ".dat");
+        if (!std::filesystem::is_regular_file(file))
+            throw std::runtime_error("writing the foil file " + file.string() + " failed");
+        std::ifstream in(file, std::ios::binary);
+        std::string const written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        if (without_carriage_returns(written) != without_carriage_returns(expected))
+            throw std::runtime_error("writing the foil file " + file.string() + " failed");
+    }
+}
+
+void plane_to_xml(PlaneHandle const &handle, std::string const &path)
+{
+    PlaneXfl const *plane = handle.get();
+    std::set<std::string> const foils = plane_foil_names(plane);
+    for (std::string const &foil : foils)
+        ensure_safe_file_name(foil);
+    // false: foils by name, plus one <foil>.dat per foil next to the XML (XflXmlWriter::writeWing)
+    write_xml_file<XmlPlaneWriter>(path, [&](XmlPlaneWriter &writer) { writer.writeXMLPlane(*plane, false); });
+    ensure_foil_files_written(std::filesystem::absolute(path).parent_path(), foils);
+}
+
+void plane_polar_to_xml(PlanePolarHandle const &handle, std::string const &path)
+{
+    PlanePolar const *polar = handle.get();
+    write_xml_file<XmlPlanePolarWriter>(path, [&](XmlPlanePolarWriter &writer) { writer.writeXMLWPolar(polar); });
 }
 
 PlanePolarHandle load_plane_polar(std::string const &path, PlaneHandle const &plane_handle,
@@ -242,91 +258,20 @@ PlanePolarData plane_polar_data(PlanePolarHandle const &handle)
     return data;
 }
 
-void validate_alphas(std::vector<double> const &alphas)
-{
-    if (alphas.empty() || alphas.size() > std::size_t(MAX_OPPS_PER_RUN))
-        throw std::invalid_argument("pass 1 to " + std::to_string(MAX_OPPS_PER_RUN) + " angles of attack");
-    if (!std::all_of(alphas.begin(), alphas.end(), [](double a) { return std::isfinite(a); }))
-        throw std::invalid_argument("angles of attack must be finite");
-    std::vector<double> sorted(alphas);
-    std::sort(sorted.begin(), sorted.end());
-    if (std::adjacent_find(sorted.begin(), sorted.end(),
-                           [](double a, double b) { return b - a < OPP_ALPHA_MERGE_TOLERANCE; }) != sorted.end())
-        throw std::invalid_argument("angles of attack must differ by at least " +
-                                    std::to_string(OPP_ALPHA_MERGE_TOLERANCE) + " deg");
-}
-
-std::vector<PlaneOppResult> collect_results(std::vector<PlaneOpp *> const &opps)
-{
-    std::vector<PlaneOppResult> results;
-    for (PlaneOpp const *opp : opps)
-    {
-        AeroForces const &af = opp->aeroForces();
-        PlaneOppResult result{opp->alpha(), opp->ctrl(), opp->QInf(), af.CL(), af.CD(), af.Cm(), {}};
-        for (int iw = 0; iw < opp->nWOpps(); ++iw)
-            result.flap_moments.push_back(opp->WOpp(iw).m_FlapMoment);
-        results.push_back(std::move(result));
-    }
-    return results;
-}
-
-std::vector<PlaneOppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
-                                      std::vector<double> const &alphas, int max_threads)
-{
-    PlaneXfl *plane = plane_handle.get();
-    PlanePolar *polar = polar_handle.get();
-    if (polar_handle.plane_name != plane_handle.name)
-        throw std::invalid_argument("polar '" + polar_handle.name + "' belongs to plane '" + polar_handle.plane_name +
-                                    "'");
-    if (!polar->isFixedSpeedPolar())
-        throw std::invalid_argument("only fixed-speed (type 1) plane polars are supported so far");
-    if (polar->bThinSurfaces() == plane_handle.thick_surfaces)
-        throw std::invalid_argument(std::string("the polar uses ") + (polar->bThinSurfaces() ? "thin" : "thick") +
-                                    " surfaces, but the plane mesh was built for the other kind (thick_surfaces)");
-    validate_alphas(alphas);
-    if (max_threads < 1 || max_threads > MAX_THREADS)
-        throw std::invalid_argument("max_threads must be in [1, " + std::to_string(MAX_THREADS) + "]");
-
-    auto task = std::make_unique<PlaneTask>();
-    task->outputToStdIO(false);
-    task->setKeepOpps(true); // hinge moments are only in the operating points, not in the polar
-    task->setObjects(plane, polar);
-    task->setComputeDerivatives(false);
-    task->setOppList(alphas);
-    PanelAnalysis::setMaxThreadCount(max_threads);
-    {
-        AnalysisGuard guard;
-        nb::gil_scoped_release release;
-        task->run();
-    }
-    std::vector<PlaneOppResult> results = collect_results(task->planeOppList());
-    for (PlaneOpp *opp : task->planeOppList()) // copied out: free the per-panel data now, not at reset()
-        Objects3d::deletePlaneOpp(opp);
-    return results;
-}
-
 } // namespace
 
 void bind_planes(nb::module_ &m)
 {
-    nb::class_<PlaneOppResult>(m, "PlaneOpp", "Results of one plane operating point (SI units, angles in deg).")
-        .def_ro("alpha", &PlaneOppResult::alpha)
-        .def_ro("ctrl", &PlaneOppResult::ctrl)
-        .def_ro("velocity", &PlaneOppResult::velocity, "Freestream speed [m/s].")
-        .def_ro("cl", &PlaneOppResult::cl)
-        .def_ro("cd", &PlaneOppResult::cd)
-        .def_ro("cm", &PlaneOppResult::cm)
-        .def_ro("flap_moments", &PlaneOppResult::flap_moments,
-                "Hinge moments [N.m] per wing and flap (left to right tip); > 0 pushes the trailing edge down.")
-        .def("__repr__", [](PlaneOppResult const &r) {
-            return "<flow5.PlaneOpp alpha=" + std::to_string(r.alpha) + " cl=" + std::to_string(r.cl) + ">";
-        });
-
     nb::class_<PlaneHandle>(m, "Plane", "Handle to a plane stored in the process-wide object database.")
         .def_static("from_xml", &load_plane, nb::arg("path"), nb::arg("name") = nb::none(),
                     nb::arg("thick_surfaces") = false,
                     "Read a plane with the existing XML reader and build its triangular mesh. The foils it "
                     "references must already exist.")
+        .def("to_xml", &plane_to_xml, nb::arg("path"),
+             "Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; "
+             "the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files "
+             "(foil names must be plain file names). Hinges are not part of either file, use save_project to "
+             "keep them.")
         .def_prop_ro("name", [](PlaneHandle const &h) { return h.get()->name(); })
         .def_prop_ro("thick_surfaces", [](PlaneHandle const &h) { return h.thick_surfaces; })
         .def_prop_ro("projected_span", [](PlaneHandle const &h) { return h.get()->projectedSpan(); })
@@ -340,6 +285,8 @@ void bind_planes(nb::module_ &m)
                      })
         .def_prop_ro("flap_counts", [](PlaneHandle const &h) { return flap_counts(h.get()); },
                      "Number of trailing-edge flaps per wing.")
+        .def_prop_ro("flaps", &plane_flaps, "Trailing-edge flaps in the core's order (per wing, left to right tip).")
+        .def_prop_ro("wing_names", &plane_wing_names, "Wing names in build or file order.")
         .def("mesh_fuse", &mesh_fuse, nb::arg("wings"), nb::arg("n_curvature"), nb::arg("min_size"),
              nb::arg("max_size"),
              "Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order); "
@@ -351,8 +298,14 @@ void bind_planes(nb::module_ &m)
         .def_static("from_xml", &load_plane_polar, nb::arg("path"), nb::arg("plane"), nb::arg("name") = nb::none(),
                     "Read an analysis definition with the existing XML reader and attach it to the plane "
                     "(the plane name in the file is ignored).")
+        .def("to_xml", &plane_polar_to_xml, nb::arg("path"),
+             "Write the analysis definition with the existing XML writer (as the GUI's export).")
         .def_prop_ro("name", [](PlanePolarHandle const &h) { return h.get()->name(); })
         .def_prop_ro("plane_name", [](PlanePolarHandle const &h) { return h.get()->planeName(); })
+        .def_prop_ro("type", [](PlanePolarHandle const &h) { return int(h.get()->type()) + 1; },
+                     "Polar type 1-8 (T1POLAR ... T8POLAR).")
+        .def_prop_ro("flap_wing_count", [](PlanePolarHandle const &h) { return h.get()->nFlapCtrls(); },
+                     "Number of wings with flap settings; the core leaves the flaps of further wings at 0.")
         .def_prop_ro("velocity", [](PlanePolarHandle const &h) { return h.get()->velocity(); })
         .def_prop_ro("thin_surfaces", [](PlanePolarHandle const &h) { return h.get()->bThinSurfaces(); })
         .def_prop_rw(
@@ -371,9 +324,6 @@ void bind_planes(nb::module_ &m)
             return "<flow5.PlanePolar '" + h.name + "' of '" + h.plane_name + "'>";
         });
 
-    m.def("run_plane", &run_plane, nb::arg("plane"), nb::arg("polar"), nb::arg("alphas"), nb::arg("max_threads") = 1,
-          "Run a panel analysis of the plane at the given angles of attack [deg]. Results are stored in the polar "
-          "and returned per operating point; points that fail are missing. Releases the GIL while running.");
     m.def(
         "plane_names",
         []() {

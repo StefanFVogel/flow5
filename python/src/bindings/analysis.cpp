@@ -1,0 +1,562 @@
+// Python bindings for plane polars of all types (T1-T8) defined without XML, PlaneTask runs and
+// their results: aerodynamic coefficients, hinge moments, span distributions and, for type 7,
+// stability and control derivatives, state matrices and eigenvalues (issue #5).
+// The pythonic polar descriptions live in flow5/analysis.py; this unit receives a plain record.
+// Ownership and locking: see session.h.
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <complex>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/complex.h>
+#include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
+#include <nanobind/stl/vector.h>
+
+#include <anglecontrol.h>
+#include <ctrlrange.h>
+#include <objects3d.h>
+#include <panelanalysis.h>
+#include <planeopp.h>
+#include <planepolar.h>
+#include <planetask.h>
+#include <planexfl.h>
+#include <spandistribs.h>
+#include <stabderivatives.h>
+#include <t8opp.h>
+#include <wingopp.h>
+
+#include "plane_handles.h"
+#include "stability_result.h"
+#include "session.h"
+
+namespace flow5py
+{
+
+namespace
+{
+
+constexpr int MAX_THREADS = 256;
+constexpr int MAX_OPPS_PER_RUN = 200; // each 3D point solves a dense panel system
+// PlanePolar::addPlaneOpPointData merges points closer than this in the polar's running variable;
+// Objects3d::insertPlaneOpp replaces (deletes) stored points closer than 0.0005, which would leave
+// this run's list dangling
+constexpr double OPP_MERGE_TOLERANCE = 1.0e-3;
+constexpr int OPERATING_RANGES = 4; // T6: velocity, alpha, beta, phi
+constexpr int INERTIA_RANGES = 3;   // T6: mass, CoG x, CoG z
+constexpr int STATE_SIZE = 4;
+constexpr int MODE_COUNT = 8;
+
+using Range = std::tuple<double, double>;
+using Point3 = std::tuple<double, double, double>;
+
+struct PolarInput
+{
+    int type = 1; // 1..8 as in the core's T1POLAR..T8POLAR
+    std::string method = "triuniform";
+    bool thin_surfaces = true;
+    bool viscous = false, viscous_on_the_fly = false, transition_at_hinge = false;
+    double ncrit = 9.0, xtr_top = 1.0, xtr_bot = 1.0;
+    double velocity = 10.0, alpha = 0.0, beta = 0.0, phi = 0.0; // m/s, deg
+    double density = 1.225, kinematic_viscosity = 1.5e-5;       // kg/m3, m2/s
+    bool ground_effect = false;
+    double ground_height = 0.0;
+    std::string reference = "projected"; // projected, planform, custom
+    double reference_area = 0.0, reference_span = 0.0, reference_chord = 0.0;
+    bool include_other_wing_areas = false;
+    bool plane_inertia = true;
+    double mass = 0.0;
+    Point3 cog{0.0, 0.0, 0.0};
+    std::tuple<double, double, double, double> inertia_tensor{0.0, 0.0, 0.0, 0.0}; // Ixx, Iyy, Izz, Ixz
+    std::vector<std::vector<double>> flap_angles;                           // [wing][flap]; T7: gains
+    std::vector<std::tuple<std::string, std::vector<double>>> avl_controls; // gains over all flaps of the plane
+    std::vector<Range> operating_ranges;                                    // T6
+    std::vector<Range> inertia_ranges;                                      // T6
+    std::vector<std::vector<Range>> angle_ranges;                           // T6: [wing][tilt, flap 1, ...]
+};
+
+using SpanTable = std::map<std::string, std::vector<double>>;
+
+struct OppResult
+{
+    double alpha, beta, phi, ctrl, velocity, mass;
+    double cl, cd, cdi, cdv, cy, croll, cm, cn;
+    std::vector<std::vector<double>> flap_moments; // [wing][flap], N.m about the hinge axis
+    std::vector<SpanTable> span;                   // per wing
+    std::optional<StabilityResult> stability;
+};
+
+xfl::enumAnalysisMethod analysis_method(std::string const &method)
+{
+    static std::map<std::string, xfl::enumAnalysisMethod> const methods{
+        {"vlm1", xfl::VLM1},           {"vlm2", xfl::VLM2},         {"quads", xfl::QUADS},
+        {"trilinear", xfl::TRILINEAR}, {"triuniform", xfl::TRIUNIFORM}};
+    auto const it = methods.find(method);
+    if (it == methods.end())
+        throw std::invalid_argument("method must be one of vlm1, vlm2, quads, trilinear, triuniform");
+    return it->second;
+}
+
+xfl::enumRefDimension reference_dimension(std::string const &reference)
+{
+    static std::map<std::string, xfl::enumRefDimension> const dims{
+        {"projected", xfl::PROJECTED}, {"planform", xfl::PLANFORM}, {"custom", xfl::CUSTOM}};
+    auto const it = dims.find(reference);
+    if (it == dims.end())
+        throw std::invalid_argument("reference must be one of projected, planform, custom");
+    return it->second;
+}
+
+void set_reference(PlanePolar *polar, PlaneXfl const *plane, PolarInput const &in)
+{
+    polar->setReferenceDim(reference_dimension(in.reference));
+    polar->setIncludeOtherWingAreas(in.include_other_wing_areas);
+    if (in.reference == "custom")
+    {
+        if (!(in.reference_area > 0.0 && in.reference_span > 0.0 && in.reference_chord > 0.0))
+            throw std::invalid_argument("custom reference dimensions must be > 0");
+        polar->setReferenceArea(in.reference_area);
+        polar->setReferenceSpanLength(in.reference_span);
+        polar->setReferenceChordLength(in.reference_chord);
+        return;
+    }
+    // as in the core's script executor (flow5-app/modules/script/xflexecutor.cpp)
+    bool const projected = in.reference == "projected";
+    polar->setReferenceChordLength(plane->mac());
+    polar->setReferenceSpanLength(projected ? plane->projectedSpan() : plane->planformSpan());
+    polar->setReferenceArea(projected ? plane->projectedArea(in.include_other_wing_areas)
+                                      : plane->planformArea(in.include_other_wing_areas));
+}
+
+void set_inertia(PlanePolar *polar, PlaneXfl const *plane, PolarInput const &in)
+{
+    polar->setAutoInertia(in.plane_inertia);
+    if (in.plane_inertia)
+    {
+        polar->retrieveInertia(plane);
+        return;
+    }
+    auto const [x, y, z] = in.cog;
+    auto const [ixx, iyy, izz, ixz] = in.inertia_tensor;
+    if (!(in.mass > 0.0))
+        throw std::invalid_argument("an explicit mass must be > 0");
+    polar->setMass(in.mass);
+    polar->setCoG({x, y, z});
+    polar->setInertiaTensor(ixx, iyy, izz, ixz);
+}
+
+void set_flaps(PlanePolar *polar, PlaneXfl const *plane, PolarInput const &in)
+{
+    polar->resizeFlapCtrls(plane);
+    if (in.flap_angles.size() != std::size_t(polar->nFlapCtrls()))
+        throw std::invalid_argument("flap_angles needs one list per wing");
+    for (int iw = 0; iw < polar->nFlapCtrls(); ++iw)
+    {
+        std::vector<double> const &angles = in.flap_angles[std::size_t(iw)];
+        if (int(angles.size()) != polar->nFlapCtrls(iw))
+            throw std::invalid_argument("wing " + std::to_string(iw) + " has " +
+                                        std::to_string(polar->nFlapCtrls(iw)) + " flap(s)");
+        for (int i = 0; i < polar->nFlapCtrls(iw); ++i)
+            polar->setFlapAngleValue(iw, i, angles[std::size_t(i)]);
+    }
+    for (auto const &[name, gains] : in.avl_controls)
+    {
+        if (int(gains.size()) != plane->nAVLGains())
+            throw std::invalid_argument("control '" + name + "' needs one gain per flap of the plane (" +
+                                        std::to_string(plane->nAVLGains()) + ")");
+        polar->addAVLControl(AngleControl(name, gains));
+    }
+}
+
+void set_ranges(std::vector<CtrlRange> &target, std::vector<Range> const &ranges, std::size_t count, char const *what)
+{
+    if (ranges.size() != count)
+        throw std::invalid_argument(std::string(what) + " needs " + std::to_string(count) + " (min, max) ranges");
+    for (std::size_t i = 0; i < count; ++i)
+        target[i].setRange(std::get<0>(ranges[i]), std::get<1>(ranges[i]));
+}
+
+void set_control_ranges(PlanePolar *polar, PlaneXfl const *plane, PolarInput const &in)
+{
+    polar->m_OperatingRange.resize(OPERATING_RANGES);
+    polar->m_InertiaRange.resize(INERTIA_RANGES);
+    set_ranges(polar->m_OperatingRange, in.operating_ranges, OPERATING_RANGES, "operating_ranges");
+    set_ranges(polar->m_InertiaRange, in.inertia_ranges, INERTIA_RANGES, "inertia_ranges");
+    polar->resetAngleRanges(plane); // names "<wing> Tilt", "<wing> flap n"
+    if (in.angle_ranges.size() != polar->m_AngleRange.size())
+        throw std::invalid_argument("angle_ranges needs one list per wing");
+    for (std::size_t iw = 0; iw < in.angle_ranges.size(); ++iw)
+        set_ranges(polar->m_AngleRange[iw], in.angle_ranges[iw], polar->m_AngleRange[iw].size(),
+                   ("angle_ranges of wing " + std::to_string(iw)).c_str());
+}
+
+void validate_polar_input(PolarInput const &in)
+{
+    if (in.type < 1 || in.type > 8)
+        throw std::invalid_argument("polar type must be in [1, 8]");
+    for (double v : {in.velocity, in.alpha, in.beta, in.phi, in.density, in.kinematic_viscosity, in.ncrit,
+                     in.ground_height, in.mass})
+        if (!std::isfinite(v))
+            throw std::invalid_argument("polar parameters must be finite");
+    if (!(in.velocity > 0.0) || !(in.density > 0.0) || !(in.kinematic_viscosity > 0.0) || !(in.ncrit > 0.0))
+        throw std::invalid_argument("require velocity, density, kinematic_viscosity and ncrit > 0");
+    if (!(in.xtr_top >= 0.0 && in.xtr_top <= 1.0) || !(in.xtr_bot >= 0.0 && in.xtr_bot <= 1.0))
+        throw std::invalid_argument("forced transition locations must be in [0, 1] (x/c)");
+    if (in.ground_effect && !(in.ground_height > 0.0))
+        throw std::invalid_argument("ground_height must be > 0 [m]");
+    bool const vlm = in.method == "vlm1" || in.method == "vlm2";
+    if (vlm && !in.thin_surfaces)
+        throw std::invalid_argument("VLM methods need thin surfaces");
+}
+
+PlanePolarHandle create_plane_polar(PlaneHandle const &plane_handle, std::string const &name, PolarInput const &in)
+{
+    PlaneXfl const *plane = plane_handle.get();
+    validate_polar_input(in);
+    if (name.empty() || Objects3d::wPolar(plane, name))
+        throw std::invalid_argument(name.empty() ? "polar name must not be empty"
+                                                 : "plane '" + plane->name() + "' already has a polar named '" +
+                                                       name + "'");
+    if (in.thin_surfaces == plane_handle.thick_surfaces)
+        throw std::invalid_argument("thin_surfaces must match the plane mesh (built with thick_surfaces=" +
+                                    std::string(plane_handle.thick_surfaces ? "True" : "False") + ")");
+
+    auto polar = std::make_unique<PlanePolar>();
+    polar->setDefaultSpec(plane);
+    polar->setName(name);
+    polar->setPlaneName(plane->name());
+    polar->setType(xfl::enumPolarType(in.type - 1));
+    polar->setAnalysisMethod(analysis_method(in.method));
+    polar->setThinSurfaces(in.thin_surfaces);
+    polar->setViscous(in.viscous);
+    polar->setViscOnTheFly(in.viscous_on_the_fly);
+    polar->setTransAtHinge(in.transition_at_hinge);
+    polar->setNCrit(in.ncrit);
+    polar->setXTrTop(in.xtr_top);
+    polar->setXTrBot(in.xtr_bot);
+    polar->setVelocity(in.velocity);
+    polar->setAlphaSpec(in.alpha);
+    polar->setBetaSpec(in.beta);
+    polar->setPhiSpec(in.phi);
+    polar->setDensity(in.density);
+    polar->setViscosity(in.kinematic_viscosity);
+    polar->setGroundEffect(in.ground_effect);
+    polar->setGroundHeight(in.ground_height);
+    set_reference(polar.get(), plane, in);
+    set_inertia(polar.get(), plane, in);
+    set_flaps(polar.get(), plane, in);
+    if (polar->isType6())
+    {
+        // PlaneTask::setObjects re-reads a T6 polar's inertia ranges from the plane when the inertia is
+        // automatic; the plane's values are already copied and planes built here do not change
+        polar->setAutoInertia(false);
+        set_control_ranges(polar.get(), plane, in);
+    }
+    Objects3d::insertPlanePolar(polar.release());
+    return {plane->name(), name, g_session};
+}
+
+char const *running_variable(PlanePolar const *polar)
+{
+    if (polar->isType4())
+        return "velocities";
+    if (polar->isType5())
+        return "sideslip angles";
+    if (polar->isType6() || polar->isType7())
+        return "control values";
+    return "angles of attack";
+}
+
+void validate_values(PlanePolar const *polar, std::vector<double> const &values)
+{
+    std::string const what = running_variable(polar);
+    if (values.empty() || values.size() > std::size_t(MAX_OPPS_PER_RUN))
+        throw std::invalid_argument("pass 1 to " + std::to_string(MAX_OPPS_PER_RUN) + " " + what);
+    if (!std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); }))
+        throw std::invalid_argument(what + " must be finite");
+    if (polar->isType4() && !std::all_of(values.begin(), values.end(), [](double v) { return v > 0.0; }))
+        throw std::invalid_argument("velocities must be > 0");
+    std::vector<double> sorted(values);
+    std::sort(sorted.begin(), sorted.end());
+    if (std::adjacent_find(sorted.begin(), sorted.end(),
+                           [](double a, double b) { return b - a < OPP_MERGE_TOLERANCE; }) != sorted.end())
+        throw std::invalid_argument(what + " must differ by at least " + std::to_string(OPP_MERGE_TOLERANCE));
+}
+
+std::vector<T8Opp> t8_points(std::vector<Point3> const &points)
+{
+    if (points.empty() || points.size() > std::size_t(MAX_OPPS_PER_RUN))
+        throw std::invalid_argument("pass 1 to " + std::to_string(MAX_OPPS_PER_RUN) + " (alpha, beta, velocity) points");
+    std::vector<T8Opp> opps;
+    for (auto const &[alpha, beta, velocity] : points)
+    {
+        if (!std::isfinite(alpha) || !std::isfinite(beta) || !std::isfinite(velocity) || !(velocity > 0.0))
+            throw std::invalid_argument("points need finite alpha, beta [deg] and velocity > 0 [m/s]");
+        opps.push_back({true, alpha, beta, velocity});
+    }
+    // pairwise: Objects3d::insertPlaneOpp replaces a stored T8 point that is close in all three values,
+    // which would free a point of this run's list; sorting would not bring all such pairs next to each other
+    for (std::size_t i = 0; i < points.size(); ++i)
+        for (std::size_t j = i + 1; j < points.size(); ++j)
+            if (std::fabs(std::get<0>(points[i]) - std::get<0>(points[j])) < OPP_MERGE_TOLERANCE &&
+                std::fabs(std::get<1>(points[i]) - std::get<1>(points[j])) < OPP_MERGE_TOLERANCE &&
+                std::fabs(std::get<2>(points[i]) - std::get<2>(points[j])) < OPP_MERGE_TOLERANCE)
+                throw std::invalid_argument("points must differ by at least " + std::to_string(OPP_MERGE_TOLERANCE) +
+                                            " in alpha, beta or velocity");
+    return opps;
+}
+
+SpanTable span_table(SpanDistribs const &d)
+{
+    return {{"y", d.m_StripPos},        {"chord", d.m_Chord},     {"cl", d.m_Cl},
+            {"cd_induced", d.m_ICd},    {"cd_viscous", d.m_PCd},  {"reynolds", d.m_Re},
+            {"cm_c4", d.m_CmC4},        {"xcp", d.m_XCPSpanAbs},  {"induced_angle", d.m_Ai},
+            {"bending_moment", d.m_BendingMoment}};
+}
+
+std::vector<std::vector<double>> matrix(double const (&m)[STATE_SIZE][STATE_SIZE])
+{
+    std::vector<std::vector<double>> rows;
+    for (auto const &row : m)
+        rows.emplace_back(row, row + STATE_SIZE);
+    return rows;
+}
+
+std::map<std::string, double> stability_derivatives(StabDerivatives const &sd)
+{
+    return {{"Xu", sd.Xu},   {"Xw", sd.Xw},   {"Zu", sd.Zu},   {"Zw", sd.Zw},   {"Xq", sd.Xq},   {"Zq", sd.Zq},
+            {"Mu", sd.Mu},   {"Mw", sd.Mw},   {"Mq", sd.Mq},   {"Yv", sd.Yv},   {"Yp", sd.Yp},   {"Yr", sd.Yr},
+            {"Lv", sd.Lv},   {"Lp", sd.Lp},   {"Lr", sd.Lr},   {"Nv", sd.Nv},   {"Np", sd.Np},   {"Nr", sd.Nr},
+            {"CXu", sd.CXu}, {"CZu", sd.CZu}, {"Cmu", sd.Cmu}, {"CXa", sd.CXa}, {"CZa", sd.CZa}, {"Cma", sd.Cma},
+            {"CXq", sd.CXq}, {"CZq", sd.CZq}, {"Cmq", sd.Cmq}, {"CYb", sd.CYb}, {"CYp", sd.CYp}, {"CYr", sd.CYr},
+            {"Clb", sd.Clb}, {"Clp", sd.Clp}, {"Clr", sd.Clr}, {"Cnb", sd.Cnb}, {"Cnp", sd.Cnp}, {"Cnr", sd.Cnr}};
+}
+
+double at_or_zero(std::vector<double> const &values, std::size_t i)
+{
+    return i < values.size() ? values[i] : 0.0;
+}
+
+StabilityResult stability_result(PlaneOpp const &opp)
+{
+    StabDerivatives const &sd = opp.m_SD;
+    StabilityResult result;
+    result.derivatives = stability_derivatives(sd);
+    result.control_names = sd.ControlNames;
+    for (std::size_t ic = 0; ic < sd.ControlNames.size(); ++ic)
+        result.control_derivatives.push_back(
+            {{"Xde", at_or_zero(sd.Xde, ic)}, {"Yde", at_or_zero(sd.Yde, ic)}, {"Zde", at_or_zero(sd.Zde, ic)},
+             {"Lde", at_or_zero(sd.Lde, ic)}, {"Mde", at_or_zero(sd.Mde, ic)}, {"Nde", at_or_zero(sd.Nde, ic)},
+             {"CXe", at_or_zero(sd.CXe, ic)}, {"CYe", at_or_zero(sd.CYe, ic)}, {"CZe", at_or_zero(sd.CZe, ic)},
+             {"CLe", at_or_zero(sd.CLe, ic)}, {"CMe", at_or_zero(sd.CMe, ic)}, {"CNe", at_or_zero(sd.CNe, ic)}});
+    for (int i = 0; i < MODE_COUNT; ++i)
+    {
+        result.eigenvalues.push_back(opp.eigValue(i));
+        result.eigenvectors.emplace_back(opp.m_EigenVector[i], opp.m_EigenVector[i] + STATE_SIZE);
+    }
+    result.a_long = matrix(opp.m_ALong);
+    result.a_lat = matrix(opp.m_ALat);
+    result.b_long = opp.m_BLong;
+    result.b_lat = opp.m_BLat;
+    result.neutral_point_x = sd.XNP;
+    result.velocity = opp.QInf();
+    return result;
+}
+
+OppResult opp_result(PlaneOpp const &opp)
+{
+    AeroForces const &af = opp.aeroForces();
+    OppResult result{opp.alpha(), opp.beta(), opp.phi(), opp.ctrl(), opp.QInf(), opp.mass(),
+                     af.CL(),     af.CD(),    af.CDi(),  af.CDv(),  af.CSide(), af.Cli(),
+                     af.Cm(),     af.Cn(),    {},        {},        std::nullopt};
+    for (int iw = 0; iw < opp.nWOpps(); ++iw)
+    {
+        result.flap_moments.push_back(opp.WOpp(iw).m_FlapMoment);
+        result.span.push_back(span_table(opp.WOpp(iw).spanResults()));
+    }
+    if (opp.isType7())
+        result.stability = stability_result(opp);
+    return result;
+}
+
+PlanePolar *runnable_polar(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle, int max_threads)
+{
+    PlanePolar *polar = polar_handle.get();
+    if (polar_handle.plane_name != plane_handle.name)
+        throw std::invalid_argument("polar '" + polar_handle.name + "' belongs to plane '" + polar_handle.plane_name +
+                                    "'");
+    if (polar->bThinSurfaces() == plane_handle.thick_surfaces)
+        throw std::invalid_argument(std::string("the polar uses ") + (polar->bThinSurfaces() ? "thin" : "thick") +
+                                    " surfaces, but the plane mesh was built for the other kind (thick_surfaces)");
+    if (max_threads < 1 || max_threads > MAX_THREADS)
+        throw std::invalid_argument("max_threads must be in [1, " + std::to_string(MAX_THREADS) + "]");
+    return polar;
+}
+
+std::vector<OppResult> execute(PlaneXfl *plane, PlanePolar *polar, PlaneTask &task, int max_threads)
+{
+    task.outputToStdIO(false);
+    task.setKeepOpps(true); // hinge moments, span results and derivatives are only in the operating points
+    task.setObjects(plane, polar);
+    task.setComputeDerivatives(false);
+    PanelAnalysis::setMaxThreadCount(max_threads);
+    {
+        AnalysisGuard guard;
+        nb::gil_scoped_release release;
+        task.run();
+    }
+    std::vector<OppResult> results;
+    for (PlaneOpp const *opp : task.planeOppList())
+        results.push_back(opp_result(*opp));
+    for (PlaneOpp *opp : task.planeOppList()) // copied out: free the per-panel data now, not at reset()
+        Objects3d::deletePlaneOpp(opp);
+    return results;
+}
+
+std::vector<OppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                                 std::vector<double> const &values, int max_threads)
+{
+    PlaneXfl *plane = plane_handle.get();
+    PlanePolar *polar = runnable_polar(plane_handle, polar_handle, max_threads);
+    if (polar->isType8())
+        throw std::invalid_argument("type 8 polars take (alpha, beta, velocity) points: use run_plane_points");
+    validate_values(polar, values);
+
+    auto task = std::make_unique<PlaneTask>();
+    if (polar->isType6())
+        task->setCtrlOppList(values);
+    else if (polar->isType7())
+        task->setStabOppList(values);
+    else
+        task->setOppList(values);
+    return execute(plane, polar, *task, max_threads);
+}
+
+std::vector<OppResult> run_plane_points(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                                        std::vector<Point3> const &points, int max_threads)
+{
+    PlaneXfl *plane = plane_handle.get();
+    PlanePolar *polar = runnable_polar(plane_handle, polar_handle, max_threads);
+    if (!polar->isType8())
+        throw std::invalid_argument("run_plane_points needs a type 8 polar");
+    auto task = std::make_unique<PlaneTask>();
+    task->setT8OppList(t8_points(points));
+    return execute(plane, polar, *task, max_threads);
+}
+
+using SpanData = nb::typed<nb::dict, std::string, Array1d>;
+
+std::vector<SpanData> span_data(OppResult const &r)
+{
+    std::vector<SpanData> wings;
+    for (SpanTable const &table : r.span)
+    {
+        SpanData data;
+        for (auto const &[key, values] : table)
+            data[nb::str(key.c_str())] = to_numpy(values);
+        wings.push_back(std::move(data));
+    }
+    return wings;
+}
+
+} // namespace
+
+void bind_analysis(nb::module_ &m)
+{
+    nb::class_<PolarInput>(m, "PolarInput", "Plain plane polar record for create_plane_polar (use flow5.analysis).")
+        .def(nb::init<>())
+        .def_rw("type", &PolarInput::type)
+        .def_rw("method", &PolarInput::method)
+        .def_rw("thin_surfaces", &PolarInput::thin_surfaces)
+        .def_rw("viscous", &PolarInput::viscous)
+        .def_rw("viscous_on_the_fly", &PolarInput::viscous_on_the_fly)
+        .def_rw("transition_at_hinge", &PolarInput::transition_at_hinge)
+        .def_rw("ncrit", &PolarInput::ncrit)
+        .def_rw("xtr_top", &PolarInput::xtr_top)
+        .def_rw("xtr_bot", &PolarInput::xtr_bot)
+        .def_rw("velocity", &PolarInput::velocity)
+        .def_rw("alpha", &PolarInput::alpha)
+        .def_rw("beta", &PolarInput::beta)
+        .def_rw("phi", &PolarInput::phi)
+        .def_rw("density", &PolarInput::density)
+        .def_rw("kinematic_viscosity", &PolarInput::kinematic_viscosity)
+        .def_rw("ground_effect", &PolarInput::ground_effect)
+        .def_rw("ground_height", &PolarInput::ground_height)
+        .def_rw("reference", &PolarInput::reference)
+        .def_rw("reference_area", &PolarInput::reference_area)
+        .def_rw("reference_span", &PolarInput::reference_span)
+        .def_rw("reference_chord", &PolarInput::reference_chord)
+        .def_rw("include_other_wing_areas", &PolarInput::include_other_wing_areas)
+        .def_rw("plane_inertia", &PolarInput::plane_inertia)
+        .def_rw("mass", &PolarInput::mass)
+        .def_rw("cog", &PolarInput::cog)
+        .def_rw("inertia_tensor", &PolarInput::inertia_tensor)
+        .def_rw("flap_angles", &PolarInput::flap_angles)
+        .def_rw("avl_controls", &PolarInput::avl_controls)
+        .def_rw("operating_ranges", &PolarInput::operating_ranges)
+        .def_rw("inertia_ranges", &PolarInput::inertia_ranges)
+        .def_rw("angle_ranges", &PolarInput::angle_ranges);
+
+    nb::class_<StabilityResult>(m, "StabilityResult",
+                                "Type 7 results: derivatives (SI), state matrices and modes of the trimmed point.")
+        .def_ro("derivatives", &StabilityResult::derivatives,
+                "Dimensional (Xu ... Nr) and non-dimensional (CXu ... Cnr) stability derivatives.")
+        .def_ro("control_names", &StabilityResult::control_names)
+        .def_ro("control_derivatives", &StabilityResult::control_derivatives,
+                "Per AVL control: dimensional Xde ... Nde [per control unit] and non-dimensional CXe ... CNe.")
+        .def_ro("eigenvalues", &StabilityResult::eigenvalues, "4 longitudinal, then 4 lateral modes [1/s].")
+        .def_ro("eigenvectors", &StabilityResult::eigenvectors, "Per mode: (u, w, q, theta) or (v, p, r, phi).")
+        .def_ro("a_long", &StabilityResult::a_long, "Longitudinal state matrix for (u, w, q, theta).")
+        .def_ro("a_lat", &StabilityResult::a_lat, "Lateral state matrix for (v, p, r, phi).")
+        .def_ro("b_long", &StabilityResult::b_long, "Longitudinal control vectors, one per AVL control.")
+        .def_ro("b_lat", &StabilityResult::b_lat, "Lateral control vectors, one per AVL control.")
+        .def_ro("neutral_point_x", &StabilityResult::neutral_point_x, "Neutral point x position [m].")
+        .def_ro("velocity", &StabilityResult::velocity, "Trimmed velocity [m/s] of the point.");
+
+    nb::class_<OppResult>(m, "PlaneOpp", "Results of one plane operating point (SI units, angles in deg).")
+        .def_ro("alpha", &OppResult::alpha)
+        .def_ro("beta", &OppResult::beta, "Sideslip [deg]; type 6 points store the opposite sign of the range (core).")
+        .def_ro("phi", &OppResult::phi)
+        .def_ro("ctrl", &OppResult::ctrl, "Control value (T6: range parameter, T7: control variable).")
+        .def_ro("velocity", &OppResult::velocity, "Freestream speed [m/s].")
+        .def_ro("mass", &OppResult::mass, "Mass of the operating point [kg].")
+        .def_ro("cl", &OppResult::cl)
+        .def_ro("cd", &OppResult::cd)
+        .def_ro("cd_induced", &OppResult::cdi)
+        .def_ro("cd_viscous", &OppResult::cdv)
+        .def_ro("cy", &OppResult::cy, "Side force coefficient.")
+        .def_ro("croll", &OppResult::croll, "Rolling moment coefficient (inviscid).")
+        .def_ro("cm", &OppResult::cm)
+        .def_ro("cn", &OppResult::cn, "Yawing moment coefficient.")
+        .def_ro("flap_moments", &OppResult::flap_moments,
+                "Hinge moments [N.m] per wing and flap (left to right tip); > 0 pushes the trailing edge down.")
+        .def_prop_ro("span", &span_data,
+                     "Span distributions per wing as dicts of numpy arrays (y [m], chord, cl, cd_induced, ...).")
+        .def_ro("stability", &OppResult::stability, "Type 7 stability results, None for other types.")
+        .def("__repr__", [](OppResult const &r) {
+            return "<flow5.PlaneOpp alpha=" + std::to_string(r.alpha) + " cl=" + std::to_string(r.cl) + ">";
+        });
+
+    m.def("create_plane_polar", &create_plane_polar, nb::arg("plane"), nb::arg("name"), nb::arg("spec"),
+          "Create a plane polar of any type from a plain record. Prefer flow5.create_polar.");
+    m.def("run_plane", &run_plane, nb::arg("plane"), nb::arg("polar"), nb::arg("values"), nb::arg("max_threads") = 1,
+          "Run a plane analysis. values are the polar's running variable: alpha [deg] for types 1-3, velocity "
+          "[m/s] for type 4, beta [deg] for type 5, the range parameter for type 6, the control value for type 7. "
+          "Results are stored in the polar and returned per operating point; points that fail are missing. "
+          "Releases the GIL while running.");
+    m.def("run_plane_points", &run_plane_points, nb::arg("plane"), nb::arg("polar"), nb::arg("points"),
+          nb::arg("max_threads") = 1,
+          "Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.");
+}
+
+} // namespace flow5py

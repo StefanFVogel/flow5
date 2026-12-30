@@ -24,7 +24,9 @@
 #include <xfoil_params.h>
 #include <xfoiltask.h>
 
+#include "foil_handles.h"
 #include "session.h"
+#include "stability_result.h"
 
 namespace nb = nanobind;
 using namespace flow5py;
@@ -39,38 +41,6 @@ constexpr int MAX_NACA_DIGITS = 99999;
 constexpr int MAX_POINTS_PER_RUN = 1000;
 
 using Array2d = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
-
-struct FoilHandle
-{
-    std::string name;
-    std::uint64_t session;
-
-    Foil *get() const
-    {
-        ensure_idle();
-        Foil *foil = session == g_session ? Objects2d::foil(name) : nullptr;
-        if (!foil)
-            throw std::runtime_error("foil '" + name + "' no longer exists (deleted or session reset)");
-        return foil;
-    }
-};
-
-struct PolarHandle
-{
-    std::string foil_name;
-    std::string name;
-    std::uint64_t session;
-
-    Polar *get() const
-    {
-        ensure_idle();
-        Polar *polar = session == g_session ? Objects2d::polar(foil_name, name) : nullptr;
-        if (!polar)
-            throw std::runtime_error("polar '" + name + "' of foil '" + foil_name +
-                                     "' no longer exists (deleted or session reset)");
-        return polar;
-    }
-};
 
 FoilHandle store_foil(Foil *foil, std::string const &name)
 {
@@ -149,12 +119,76 @@ void repanel_foil(FoilHandle const &handle, int panels, double bunching)
         throw std::runtime_error("repanelling foil '" + handle.name + "' failed");
 }
 
-void set_te_flap(FoilHandle const &handle, double x_hinge, double y_hinge)
+void validate_hinge(double x_hinge, double y_hinge)
 {
     if (!(x_hinge > 0.0 && x_hinge < 1.0) || !(y_hinge >= 0.0 && y_hinge <= 1.0))
         throw std::invalid_argument("require 0 < x_hinge < 1 (x/c) and 0 <= y_hinge <= 1 (fraction of thickness)");
+}
+
+void set_te_flap(FoilHandle const &handle, double x_hinge, double y_hinge)
+{
+    validate_hinge(x_hinge, y_hinge);
     // the deflection stays 0 on the foil: since flow5 v7.50 it belongs to the polar
     handle.get()->setTEFlapData(true, x_hinge, y_hinge, 0.0);
+}
+
+void set_le_flap(FoilHandle const &handle, double x_hinge, double y_hinge)
+{
+    validate_hinge(x_hinge, y_hinge);
+    handle.get()->setLEFlapData(true, x_hinge, y_hinge, 0.0);
+}
+
+using Hinge = std::optional<std::tuple<double, double>>;
+
+Hinge te_hinge(FoilHandle const &handle)
+{
+    Foil const *foil = handle.get();
+    return foil->hasTEFlap() ? Hinge{{foil->TEXHinge(), foil->TEYHinge()}} : std::nullopt;
+}
+
+Hinge le_hinge(FoilHandle const &handle)
+{
+    Foil const *foil = handle.get();
+    return foil->hasLEFlap() ? Hinge{{foil->LEXHinge(), foil->LEYHinge()}} : std::nullopt;
+}
+
+FoilHandle interpolate_foils(FoilHandle const &first, FoilHandle const &second, double fraction,
+                             std::string const &name)
+{
+    Foil *foil1 = first.get();
+    Foil *foil2 = second.get();
+    if (!(fraction >= 0.0 && fraction <= 1.0))
+        throw std::invalid_argument("fraction must be in [0, 1] (0: first foil, 1: second foil)");
+    // Foil::interpolate blends the camber lines and thickness point by point
+    if (foil1->baseCbLine().size() != foil2->baseCbLine().size() ||
+        foil1->thickness().size() != foil2->thickness().size())
+        throw std::invalid_argument("foils '" + first.name + "' and '" + second.name +
+                                    "' have different camber line resolutions and cannot be interpolated");
+    if (name.empty() || Objects2d::foilExists(name))
+        throw std::invalid_argument(name.empty() ? "foil name must not be empty"
+                                                 : "a foil named '" + name + "' already exists");
+
+    auto *foil = new Foil;
+    foil::interpolateFoils(foil, foil1, foil2, fraction);
+    // interpolateFoils keeps the spline, LE and TE of the copied source foil; without this,
+    // a later repanel() would rebuild the source foil instead of the blend
+    if (!foil->initGeometry())
+    {
+        delete foil;
+        throw std::runtime_error("interpolating foils '" + first.name + "' and '" + second.name + "' failed");
+    }
+    // the copy step takes the hinges of one source foil; set them explicitly on the result instead
+    foil->setTEFlap(false);
+    foil->setLEFlap(false);
+    return store_foil(foil, name);
+}
+
+std::string foil_to_dat(FoilHandle const &handle)
+{
+    std::string text;
+    if (!handle.get()->exportFoilToDat(text))
+        throw std::runtime_error("exporting foil '" + handle.name + "' failed");
+    return text;
 }
 
 PolarHandle make_fixed_speed_polar(FoilHandle const &foil_handle, std::string const &name, double reynolds,
@@ -244,14 +278,14 @@ std::string run_xfoil(PolarHandle const &polar_handle, std::vector<AlphaRange> c
     return task->log();
 }
 
-void reset_session()
+} // namespace
+
+void flow5py::reset_session()
 {
     ensure_idle();
     globals::deleteObjects();
     ++g_session;
 }
-
-} // namespace
 
 NB_MODULE(_core, m)
 {
@@ -271,6 +305,16 @@ NB_MODULE(_core, m)
         .def("set_te_flap", &set_te_flap, nb::arg("x_hinge"), nb::arg("y_hinge") = 0.5,
              "Add a trailing-edge flap hinge (x/c, fraction of thickness). The deflection is set on the polar; "
              "a wing panel carries a flap only if the foils at both of its ends have one.")
+        .def("set_le_flap", &set_le_flap, nb::arg("x_hinge"), nb::arg("y_hinge") = 0.5,
+             "Add a leading-edge flap hinge (x/c, fraction of thickness); used by 2D analyses only, "
+             "3D analyses ignore leading-edge flaps.")
+        .def_prop_ro("te_hinge", &te_hinge, "Trailing-edge hinge (x/c, fraction of thickness), None without flap.")
+        .def_prop_ro("le_hinge", &le_hinge, "Leading-edge hinge (x/c, fraction of thickness), None without flap.")
+        .def_static("interpolate", &interpolate_foils, nb::arg("first"), nb::arg("second"), nb::arg("fraction"),
+                    nb::arg("name"),
+                    "Create a foil whose camber line and thickness are blended from two foils "
+                    "(fraction 0: first, 1: second). The result has no hinges.")
+        .def("to_dat", &foil_to_dat, "Foil coordinates in Selig .dat format (name line, then x y per node).")
         .def("properties", [](FoilHandle const &h, bool long_form) { return h.get()->properties(long_form); },
              nb::arg("long_form") = false)
         .def("__repr__", [](FoilHandle const &h) { return "<flow5.Foil '" + h.name + "'>"; });
@@ -299,6 +343,10 @@ NB_MODULE(_core, m)
             return Objects2d::foilNames();
         },
         "Names of all foils in the database.");
+    bind_geometry(m); // registers Flap, used by Plane
     bind_planes(m);
+    bind_analysis(m);
+    bind_stability(m);
+    bind_project(m);
     m.def("reset", &reset_session, "Delete all objects in the database; existing handles become invalid.");
 }

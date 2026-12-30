@@ -12,7 +12,8 @@ license = "GPL-3.0-or-later"
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "pandas>=2"]
+dataframe = ["pandas>=2"]
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"

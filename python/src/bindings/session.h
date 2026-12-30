@@ -62,5 +62,11 @@ struct AnalysisGuard
 };
 
 void bind_planes(nb::module_ &m);
+void bind_geometry(nb::module_ &m);
+void bind_analysis(nb::module_ &m);
+void bind_project(nb::module_ &m);
+
+/** Delete all objects (globals::deleteObjects) and start a new session generation. */
+void reset_session();
 
 } // namespace flow5py
