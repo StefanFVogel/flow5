@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from flow5 import FlightState, Foil, Plane, PlanePolar, ProjectContents, reset
-
-ResultTable = dict[str, list[float]]
+from flow5.case import MixCase, PolarCase
+from flow5.serialize import Table
 
 
 @dataclass(frozen=True)
@@ -14,22 +14,29 @@ class StoredResult:
     """A finished run, copied out of the core so it survives ``reset`` and ``load_project``.
 
     ``table`` holds one column per quantity (SI, deg); ``incomplete`` names why a run stopped early
-    (``"timeout"``) and is None for complete runs. ``state`` is kept for trim results only, as the
-    starting point of time responses.
+    (``"timeout"`` or ``"cancelled"``) and is None for complete runs. ``state`` is kept for trim
+    results only, as the starting point of time responses.
     """
 
     result_id: str
     kind: str
     source: str
-    table: ResultTable
+    table: Table
     incomplete: str | None = None
     state: FlightState | None = None
-    notes: tuple[str, ...] = ()
 
     @property
     def row_count(self) -> int:
         """Number of rows, i.e. computed points."""
         return len(next(iter(self.table.values()), []))
+
+
+@dataclass(frozen=True)
+class PolarDescription:
+    """The case a polar was created from, kept so that ``set_flaps`` can derive variants of it."""
+
+    case: PolarCase
+    mixes: tuple[MixCase, ...]
 
 
 @dataclass
@@ -45,9 +52,10 @@ class Flow5Session:
     foils: dict[str, Foil] = field(default_factory=dict)
     planes: dict[str, Plane] = field(default_factory=dict)
     polars: dict[str, PlanePolar] = field(default_factory=dict)
+    polar_cases: dict[str, PolarDescription] = field(default_factory=dict)
     results: dict[str, StoredResult] = field(default_factory=dict)
     _next_result: int = 1
-    _next_polar: int = 1
+    _next_name: int = 1
 
     def add_foil(self, foil: Foil) -> Foil:
         """Register a foil under its core name."""
@@ -59,10 +67,12 @@ class Flow5Session:
         self.planes[plane.name] = plane
         return plane
 
-    def add_polar(self, polar: PlanePolar) -> str:
-        """Register a plane polar and return its ID ``"<plane>/<polar>"``."""
+    def add_polar(self, polar: PlanePolar, description: PolarDescription | None = None) -> str:
+        """Register a plane polar (with the case it was made from, if any) and return its ID."""
         polar_id = polar_id_of(polar)
         self.polars[polar_id] = polar
+        if description is not None:
+            self.polar_cases[polar_id] = description
         return polar_id
 
     def plane(self, name: str) -> Plane:
@@ -81,6 +91,17 @@ class Flow5Session:
         """
         return _lookup(self.polars, polar_id, "polar")
 
+    def polar_description(self, polar_id: str) -> PolarDescription:
+        """The case of a polar made with ``create_polar``.
+
+        Raises:
+            ValueError: If the polar is unknown or was loaded from a file (no case).
+        """
+        self.polar(polar_id)
+        if polar_id not in self.polar_cases:
+            raise ValueError(f"polar {polar_id!r} was loaded from a file; only polars from create_polar have a case")
+        return self.polar_cases[polar_id]
+
     def result(self, result_id: str) -> StoredResult:
         """The stored result ``result_id``.
 
@@ -90,24 +111,19 @@ class Flow5Session:
         return _lookup(self.results, result_id, "result")
 
     def unique_polar_name(self, plane: Plane, prefix: str) -> str:
-        """A polar name not yet used on ``plane``, e.g. ``"trim 3"``."""
-        while f"{plane.name}/{prefix} {self._next_polar}" in self.polars:
-            self._next_polar += 1
-        name = f"{prefix} {self._next_polar}"
-        self._next_polar += 1
+        """A polar name not yet used on ``plane``, e.g. ``"trim 3"``; also usable as a name prefix."""
+        taken = {polar.name for polar in self.polars.values() if polar.plane_name == plane.name}
+        while f"{prefix} {self._next_name}" in taken:
+            self._next_name += 1
+        name = f"{prefix} {self._next_name}"
+        self._next_name += 1
         return name
 
     def store(
-        self,
-        kind: str,
-        source: str,
-        table: ResultTable,
-        incomplete: str | None = None,
-        state: FlightState | None = None,
-        notes: tuple[str, ...] = (),
+        self, kind: str, source: str, table: Table, incomplete: str | None = None, state: FlightState | None = None
     ) -> StoredResult:
         """Keep a result under a new ID and return it."""
-        stored = StoredResult(f"r{self._next_result}", kind, source, table, incomplete, state, notes)
+        stored = StoredResult(f"r{self._next_result}", kind, source, table, incomplete, state)
         self._next_result += 1
         self.results[stored.result_id] = stored
         return stored
@@ -141,6 +157,7 @@ class Flow5Session:
         self.foils.clear()
         self.planes.clear()
         self.polars.clear()
+        self.polar_cases.clear()
 
 
 def polar_id_of(polar: PlanePolar) -> str:
