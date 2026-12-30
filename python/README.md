@@ -149,6 +149,18 @@ serialize.summarize(serialize.sweep_table(sweep, names), ["deflection", "cl", "c
 
 Der Sweep rechnet je Ausschlag eine eigene Polare (Name `"<Präfix> <Winkel>"`); jede Klappe steht auf ihrem Polar-Wert + Verstärkung × Winkel. Fehler eines späteren Ausschlags landen in `FlapSweep.failed`, ein Fehler beim ersten Ausschlag (z. B. unbekannte Klappe, Polarname vergeben) wird geworfen; für einen zweiten Sweep auf demselben Flugzeug ein anderes `name_prefix` wählen. `serialize` arbeitet auf Kopien (Tabellen und Dicts): `results_to_dict`/`results_to_csv` für `flow5.run`, `flight_state_to_dict` (Eigenwerte als `[re, im]`), `time_response_to_dict`, `summarize` für eine kompakte Tabelle (gleichmäßig ausgedünnte Zeilen, gerundet, Wertebereiche).
 
+Kommandozeile `flow5` (#6; `pip install flow5[yaml]` für YAML-Fälle, auch als `python -m flow5.cli`). Eingabe ist eine Fall-Datei (`.json`/`.yaml`/`.yml`, ein Plane-XML über `plane.xml` im Fall) oder ein `.fl5`-Projekt:
+
+```sh
+flow5 plane sweep-flaps flying_wing_case.yaml --mix pitch --deflections=-10:10:5 --alpha 4 -o sweep.csv
+flow5 plane analyze flying_wing_case.yaml --polar T1 --alpha=-2:8:2 -o t1.json
+flow5 plane trim flying_wing_case.yaml --velocity 9 --bracket=-6:0 -f json     # oder --control -3 / --cl / --alpha
+flow5 foil polar flying_wing_case.yaml --foil "NACA 0010" --re 2e5 --alpha=-4:10:0.5
+flow5 convert modell.fl5 modell.yaml        # unbekannte Profile als .dat daneben; auch Fall -> .fl5 und Fall -> expliziter Fall
+```
+
+Werte sind `start:ende:schritt` (Ende eingeschlossen, höchstens 10 000 Werte), Kommalisten oder eine Zahl (`foil polar`: nur Bereiche, XFoil läuft sie der Reihe nach ab); negative Startwerte mit `=` schreiben (`--alpha=-2:8:2`). `--polar` darf fehlen, wenn genau eine Polare passt (Sweep: T1–T5, analyze: T1–T7, trim: T7); `--mix` nimmt eine Mischung des Falls (bei `.fl5` die T7-Controls), `--gain NAME=WERT` (wiederholbar) gibt Verstärkungen direkt an. Ausgabe: `-o datei.json|.csv|.txt` (Format nach Endung oder `-f table|json|csv`); ohne `-o` geht das Ergebnis nach stdout (Vorgabe: gerundete Text-Tabelle, `--columns`, `--rows`), mit `-o` steht die Tabelle zusätzlich auf stdout (`-q` unterdrückt sie). Fehler und Warnungen gehen nach stderr. Exit-Codes: 0 ok, 1 Kernfehler oder Ergebnis nicht schreibbar, 2 Aufruf- oder Fallfehler, 3 Eingabedatei fehlt/nicht lesbar, 4 Punkte fehlen (Ergebnis trotzdem geschrieben), 5 kein Trimmzustand. Bei `.fl5` werden alle Flugzeuge wie bei `load_project` vernetzt (`--thick-surfaces`); Polaren der anderen Netzart sind nicht verfügbar. `-o` darf die Eingabedatei nicht ersetzen, `convert` überschreibt vorhandene Dateien (auch geänderte `.dat`) nur mit `--overwrite`. `convert` Fall → Fall macht aus einem Plane-XML explizite Flügel und behält die Mischungen des Falls.
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.

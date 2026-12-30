@@ -18,6 +18,7 @@ yaml = ["pyyaml>=6"]
 mcp = ["mcp>=2.4,<3"]
 
 [project.scripts]
+flow5 = "flow5.cli:main"
 flow5-mcp = "flow5.mcp_server:main"
 
 [tool.scikit-build]

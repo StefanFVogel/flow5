@@ -11,6 +11,7 @@ from flow5._core import (
     PlanePolar,
     PointMassInput,
     PolarInput,
+    ProjectContents,
     SectionInput,
     WingInput,
     load_project,
@@ -111,9 +112,14 @@ class CaseExporter:
         return Case(
             foils=self._foil_cases(plane_case),
             plane=plane_case,
-            mixes=tuple(self._mixes.values()),
+            mixes=self.mixes,
             polars=polar_cases,
         )
+
+    @property
+    def mixes(self) -> tuple[MixCase, ...]:
+        """Mixes collected from the controls of the T7 polars described so far."""
+        return tuple(self._mixes.values())
 
     def plane_case(self) -> PlaneCase:
         """Wings and point masses of the plane."""
@@ -336,13 +342,21 @@ def case_from_project(
     Raises:
         CaseError: If the project has no such plane (or several planes and no name is given).
     """
-    contents = load_project(str(path), thick_surfaces)
+    plane, polars = project_plane(load_project(str(path), thick_surfaces), plane_name)
+    return case_from_plane(plane, polars, foil_dir, overwrite=overwrite)
+
+
+def project_plane(contents: ProjectContents, plane_name: str | None = None) -> tuple[Plane, list[PlanePolar]]:
+    """The plane of a loaded project (by name, or its only plane) and the polars of that plane.
+
+    Raises:
+        CaseError: If the project has no such plane, or several planes and no name is given.
+    """
     planes = [plane for plane in contents.planes if plane_name in (None, plane.name)]
     if len(planes) != 1:
         names = ", ".join(plane.name for plane in contents.planes) or "none"
         raise CaseError("plane", f"choose one plane of the project by name; planes: {names}")
-    polars = [polar for polar in contents.plane_polars if polar.plane_name == planes[0].name]
-    return case_from_plane(planes[0], polars, foil_dir, overwrite=overwrite)
+    return planes[0], [polar for polar in contents.plane_polars if polar.plane_name == planes[0].name]
 
 
 def relative_paths(case: Case, folder: Path) -> Case:
