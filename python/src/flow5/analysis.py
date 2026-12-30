@@ -427,11 +427,20 @@ class PlaneResults:
 
     def to_dataframe(self) -> object:
         """The table as a pandas DataFrame; pandas is an optional dependency."""
-        try:
-            pandas = importlib.import_module("pandas")
-        except ImportError as error:
-            raise ImportError("to_dataframe needs pandas: pip install pandas") from error
-        return pandas.DataFrame(self.table)
+        return table_dataframe(self.table)
+
+
+def table_dataframe(table: Mapping[str, NDArray[np.float64]]) -> object:
+    """A table of result columns as a pandas DataFrame; pandas is an optional dependency.
+
+    Raises:
+        ImportError: If pandas is not installed.
+    """
+    try:
+        pandas = importlib.import_module("pandas")
+    except ImportError as error:
+        raise ImportError("to_dataframe needs pandas: pip install pandas") from error
+    return pandas.DataFrame(table)
 
 
 def run(

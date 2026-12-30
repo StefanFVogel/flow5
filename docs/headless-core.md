@@ -39,7 +39,7 @@ tools/headless/run.sh tools/headless/run_examples.sh   # alle Beispiele headless
 
 (20 Kerne, Docker, Release-Build.)
 
-Seit #3 zusätzlich `FlyingWingFlaps` (Nurflügel mit Elevons, Klappen-Sweep und Trimmung, Regressionstest mit Exit-Code) – siehe [flaps.md](flaps.md).
+Seit #3 zusätzlich `FlyingWingFlaps` (Nurflügel mit Elevons, Klappen-Sweep und Trimmung, Regressionstest mit Exit-Code) – siehe [flaps.md](flaps.md). Seit #5 `XFoilPolarTypes` (Profilpolaren T1–T4/T6 mit α-, CL-, Re- und Klappenwinkel-Sequenz; Referenz der Python-Tests).
 
 ## Abhängigkeiten (gemessen per `readelf -d`)
 
