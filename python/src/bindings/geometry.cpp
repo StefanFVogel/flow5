@@ -73,10 +73,16 @@ bool finite(std::initializer_list<double> values)
     return std::all_of(values.begin(), values.end(), [](double v) { return std::isfinite(v); });
 }
 
-xfl::enumType wing_type(std::string const &type)
+std::map<std::string, xfl::enumType> const &wing_types()
 {
     static std::map<std::string, xfl::enumType> const types{
         {"main", xfl::Main}, {"elevator", xfl::Elevator}, {"fin", xfl::Fin}, {"other", xfl::OtherWing}};
+    return types;
+}
+
+xfl::enumType wing_type(std::string const &type)
+{
+    auto const &types = wing_types();
     auto const it = types.find(type);
     if (it == types.end())
         throw std::invalid_argument("wing type must be one of main, elevator, fin, other (got '" + type + "')");
@@ -201,6 +207,74 @@ PlaneHandle build_plane(std::string const &name, std::vector<WingInput> const &w
     return store_plane(plane.release(), thick_surfaces);
 }
 
+std::string wing_type_name(xfl::enumType type)
+{
+    for (auto const &[name, value] : wing_types())
+        if (value == type)
+            return name;
+    throw std::runtime_error("unknown wing type " + std::to_string(int(type)));
+}
+
+PointMassInput point_mass_input(PointMass const &pm)
+{
+    return {pm.mass(), {pm.position().x, pm.position().y, pm.position().z}, pm.tag()};
+}
+
+SectionInput section_input(WingSection const &section)
+{
+    SectionInput s;
+    s.y = section.yPosition();
+    s.chord = section.chord();
+    s.offset = section.offset();
+    s.dihedral = section.dihedral();
+    s.twist = section.twist();
+    s.nx = section.nXPanels();
+    s.ny = section.nYPanels();
+    s.x_distribution = xfl::distributionType(section.xDistType());
+    s.y_distribution = xfl::distributionType(section.yDistType());
+    s.left_foil = section.leftFoilName();
+    s.right_foil = section.rightFoilName();
+    return s;
+}
+
+WingInput wing_input(PlaneXfl const *plane, int iw)
+{
+    WingXfl const *wing = plane->wingAt(iw);
+    WingInput w;
+    w.name = wing->name();
+    w.type = wing_type_name(wing->wingType());
+    Vector3d const &le = plane->wingPosition(iw);
+    w.position = {le.x, le.y, le.z};
+    w.rx = plane->rxAngle(iw);
+    w.ry = plane->ryAngle(iw);
+    w.symmetric = wing->isSymmetric();
+    w.two_sided = wing->isTwoSided();
+    w.closed_inner_side = wing->isClosedInnerSide();
+    w.tip_strips = wing->nTipStrips();
+    w.structural_mass = wing->inertia().structuralMass();
+    for (int is = 0; is < wing->nSections(); ++is)
+        w.sections.push_back(section_input(wing->section(is)));
+    for (PointMass const &pm : wing->inertia().pointMasses())
+        w.point_masses.push_back(point_mass_input(pm));
+    return w;
+}
+
+/** The plane as build_plane records (inverse of build_plane); planes with a fuselage have no such form. */
+std::tuple<std::vector<WingInput>, std::vector<PointMassInput>> plane_inputs(PlaneHandle const &handle)
+{
+    PlaneXfl const *plane = handle.get();
+    if (plane->hasFuse())
+        throw std::invalid_argument("plane '" + plane->name() +
+                                    "' has a fuselage, which build_plane records cannot describe");
+    std::vector<WingInput> wings;
+    for (int iw = 0; iw < plane->nWings(); ++iw)
+        wings.push_back(wing_input(plane, iw));
+    std::vector<PointMassInput> masses;
+    for (PointMass const &pm : plane->pointMassList())
+        masses.push_back(point_mass_input(pm));
+    return {wings, masses};
+}
+
 std::string surface_side(WingXfl const &wing, Surface const &surface)
 {
     // the core marks all surfaces of a single-sided wing (e.g. a fin) as left
@@ -286,6 +360,9 @@ void bind_geometry(nb::module_ &m)
         .def_ro("name", &FlapInfo::name, "Core name '<wing>_flap_<n>', n counted from 1.")
         .def_ro("side", &FlapInfo::side, "'left' or 'right' half of a two-sided wing, 'single' on a single-sided wing (e.g. a fin).")
         .def("__repr__", [](FlapInfo const &f) { return "<flow5.Flap '" + f.name + "' (" + f.side + ")>"; });
+
+    m.def("plane_inputs", &plane_inputs, nb::arg("plane"),
+          "Wing and point mass records of a plane without fuselage, as passed to build_plane (case export).");
 
     m.def("build_plane", &build_plane, nb::arg("name"), nb::arg("wings"), nb::arg("point_masses"),
           nb::arg("thick_surfaces") = false,
