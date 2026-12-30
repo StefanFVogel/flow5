@@ -5,10 +5,11 @@ from contextlib import contextmanager
 from typing import Annotated
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from pydantic import Field
 
 import flow5
+from flow5.case import FoilCase, MixCase, PlaneCase, PolarCase
 from flow5.mcp_server.analysis_service import (
     AnalysisService,
     ResponseKind,
@@ -17,9 +18,9 @@ from flow5.mcp_server.analysis_service import (
     TrimQuantity,
     TrimRequest,
 )
-from flow5.case import FoilCase, MixCase, PlaneCase, PolarCase
-from flow5.mcp_server.object_service import ObjectService
-from flow5.mcp_server.session import Flow5Session
+from flow5.mcp_server.object_service import ExportKind, ObjectService
+from flow5.mcp_server.result_documents import CSV_SUFFIX, JSON_SUFFIX, RESULT_URI, result_csv, result_json
+from flow5.mcp_server.session import Flow5Session, StoredResult
 from flow5.mcp_server.workspace import Workspace
 from flow5.serialize import DEFAULT_SUMMARY_ROWS
 
@@ -37,9 +38,10 @@ Typical order: create_foil (hinge for flaps) -> build_plane -> create_polar or s
 get_results / time_response.
 Objects live in one server-side session and are addressed by ID: planes by name, plane polars as
 "<plane>/<polar>", results as r1, r2, ... Answers are compact (rounded, at most 20 rows); use
-get_results for more rows or columns. Flaps are named "<wing>_flap_<n>", numbered from the left to the
-right tip; + deflection = trailing edge down. Long runs report progress and stop at timeout_s; a
-running core step always finishes, later steps are skipped."""
+get_results for more rows or columns, the resources flow5://results/<id>.csv|.json for everything.
+Flaps are named "<wing>_flap_<n>", numbered from the left to the right tip; + deflection = trailing
+edge down. Long runs report progress and stop at timeout_s; a running core step always finishes,
+later steps are skipped."""
 
 Seconds = Annotated[float, Field(gt=0.0, le=MAX_TIMEOUT_S, description="Wall-clock limit [s], checked between steps")]
 
@@ -58,7 +60,7 @@ class Flow5Tools:
 
     Args:
         session: The core session of this server process.
-        workspace: Directory tree the tools may read files from.
+        workspace: Directory tree the tools may read and write files in.
     """
 
     def __init__(self, session: Flow5Session, workspace: Workspace) -> None:
@@ -81,9 +83,49 @@ class Flow5Tools:
             self.trim,
             self.time_response,
             self.get_results,
+            self.export,
         )
         for tool in tools:
             server.add_tool(tool, structured_output=False)
+        csv_resource = server.resource(RESULT_URI + CSV_SUFFIX, mime_type="text/csv", description="Result as CSV")
+        json_resource = server.resource(RESULT_URI + JSON_SUFFIX, mime_type="application/json", description="Result")
+        csv_resource(self.result_as_csv)
+        json_resource(self.result_as_json)
+
+    def result_as_csv(self, result_id: str) -> str:
+        """All rows and columns of a stored result as CSV."""
+        return result_csv(self._stored(result_id))
+
+    def result_as_json(self, result_id: str) -> str:
+        """All rows of a stored result as JSON records."""
+        return result_json(self._stored(result_id))
+
+    async def export(
+        self,
+        kind: Annotated[
+            ExportKind,
+            Field(description="project (.fl5), case (.json/.yaml), plane_xml, polar_xml, result_csv, result_json"),
+        ],
+        path: Annotated[str, Field(description="File to write in the workspace (overwritten if it exists)")],
+        object_id: Annotated[
+            str | None, Field(description="Plane name, polar ID or result ID; omit for project")
+        ] = None,
+    ) -> dict[str, object]:
+        """Write the session as a .fl5 project, a plane as a case or flow5 XML, a polar as XML, or a result.
+
+        A .fl5 project keeps everything including flap hinges. A case (as for create_foil, build_plane and
+        create_polar, with all polars of the plane) and plane XML write the foils as .dat files next to
+        the file; the case keeps the hinges, the XML does not. An existing .dat with other contents is
+        only replaced by plane XML.
+        """
+        async with self._session.lock:
+            with tool_errors():
+                return self._objects.export(kind, path, object_id)
+
+    def _stored(self, result_id: str) -> StoredResult:
+        if result_id not in self._session.results:
+            raise ResourceNotFoundError(f"unknown result {result_id!r}")
+        return self._session.results[result_id]
 
     async def create_foil(
         self, foil: Annotated[FoilCase, Field(description="Foil: name and naca or dat (workspace file)")]

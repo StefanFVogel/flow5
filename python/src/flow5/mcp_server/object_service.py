@@ -2,7 +2,9 @@
 
 import dataclasses
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Literal
 
 import flow5
 from flow5 import Foil, Plane, PlanePolar
@@ -17,23 +19,34 @@ from flow5.case import (
     build_foil,
     build_plane_case,
     create_polar_case,
+    save_case,
 )
+from flow5.case_export import case_from_plane, relative_paths
+from flow5.mcp_server.result_documents import result_csv, result_json
 from flow5.mcp_server.session import Flow5Session, PolarDescription
 from flow5.mcp_server.workspace import Workspace
 from flow5.serialize import json_number
 
 PROJECT_SUFFIX = ".fl5"
 XML_SUFFIX = ".xml"
+DAT_SUFFIX = ".dat"
 FLAPS_SUFFIX = "flaps"
 EXPECTED_LOAD_ERRORS = (ValueError, RuntimeError, OSError)
+
+ExportKind = Literal["project", "case", "plane_xml", "polar_xml", "result_csv", "result_json"]
+FOIL_FILES_NOTE = "foils written next to it as <foil>.dat"
+EXPORT_NOTES = {
+    "case": f"{FOIL_FILES_NOTE}, with their hinges; load it with flow5.case.load_case",
+    "plane_xml": f"{FOIL_FILES_NOTE}; hinges are only kept in .fl5 and cases",
+}
 
 
 class ObjectService:
     """Creates and loads core objects for the tools and registers them in the session.
 
-    Expects the caller to hold ``session.lock``. Files (``.dat``, plane and polar XML, ``.fl5``) are
-    only read inside the workspace and only through the existing readers of the core (no XML
-    extension, decision in #1).
+    Expects the caller to hold ``session.lock``. Files are read and written only inside the workspace;
+    ``.dat``, plane and polar XML and ``.fl5`` only through the existing readers and writers of the
+    core (no XML extension, decision in #1).
     """
 
     def __init__(self, session: Flow5Session, workspace: Workspace) -> None:
@@ -85,6 +98,43 @@ class ObjectService:
         polar = PlanePolar.from_xml(str(file), self._session.plane(plane))
         return {"loaded": "polar", "polar": self._session.add_polar(polar), "type": polar.type}
 
+    def export(self, kind: ExportKind, path: str, object_id: str | None) -> dict[str, object]:
+        """Write a project, a plane case, plane or polar XML (existing writers) or a result into the workspace."""
+        file = self._workspace.new_file(path)
+        if kind == "project":
+            if file.suffix != PROJECT_SUFFIX:
+                raise ValueError(f"a project is written as {PROJECT_SUFFIX}; give a path like 'plane{PROJECT_SUFFIX}'")
+            flow5.save_project(str(file))
+            return {"written": str(file), "kind": kind}
+        if object_id is None:
+            raise ValueError(f"export of {kind} needs 'object_id': the plane name, polar ID or result ID")
+        self._exporters()[kind](object_id, file)
+        return {"written": str(file), "kind": kind, "object": object_id, "note": EXPORT_NOTES.get(kind)}
+
+    def _exporters(self) -> dict[str, Callable[[str, Path], None]]:
+        return {
+            "case": self._export_case,
+            "plane_xml": self._export_plane,
+            "polar_xml": lambda polar_id, file: self._session.polar(polar_id).to_xml(str(file)),
+            "result_csv": lambda result_id, file: _write(file, result_csv(self._session.result(result_id))),
+            "result_json": lambda result_id, file: _write(file, result_json(self._session.result(result_id))),
+        }
+
+    def _export_case(self, name: str, file: Path) -> None:
+        plane = self._session.plane(name)
+        self._check_foil_files(file.parent)
+        polars = [polar for polar in self._session.polars.values() if polar.plane_name == plane.name]
+        save_case(relative_paths(case_from_plane(plane, polars, file.parent), file.parent), file)
+
+    def _export_plane(self, name: str, file: Path) -> None:
+        plane = self._session.plane(name)
+        self._check_foil_files(file.parent)
+        plane.to_xml(str(file))
+
+    def _check_foil_files(self, folder: Path) -> None:
+        for foil in flow5.foil_names():
+            self._workspace.new_file(str(folder / f"{foil}{DAT_SUFFIX}"))
+
     def session_overview(self) -> dict[str, object]:
         """IDs of all objects and results, and a summary of each plane."""
         overview = self._session.overview()
@@ -103,6 +153,10 @@ class ObjectService:
             raise
         self._session.replace_core_objects(contents)
         return {"loaded": "project", "note": "the project replaced all core objects", **self._session.overview()}
+
+
+def _write(file: Path, text: str) -> None:
+    file.write_text(text, encoding="utf-8")
 
 
 def _with_flaps(case: PolarCase, flaps: dict[str, float], name: str) -> PolarCase:
