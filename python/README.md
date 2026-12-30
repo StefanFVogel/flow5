@@ -85,6 +85,18 @@ state.modal_response(mode=0, duration=5.0, dt=0.01), state.mode_position(mode=0,
 
 `flow5.TrimSolver(plane, t7)` hält dieselbe Suche für mehrere Ziele bereit (`solve`, `state_at`). Ohne Trimmlösung (Nurflügel: Elevon > 0) oder ohne Vorzeichenwechsel im Intervall wirft `trim` `ValueError`. Mehrere Controls: Der Kern rechnet eins pro Lauf; das System ist linear, die Summe der Einzelläufe ist die Antwort auf alle Eingaben zugleich (`docs/time-response.md`). Längs (`longitudinal=True`, Vorgabe) und seitlich werden getrennt gerechnet, weniger als 10⁶ Schritte (`stability::MAXTIMESTEPS`). Alle Antworten liefern Werte für t = 0, dt, …, Dauer und brechen ab, sobald ein Zustand 1e10 übersteigt. Jeder Trimm-Schritt ist ein Lauf und hängt seinen Punkt an die Polare an.
 
+Projektdateien und XML (#5, E7) gehen nur über die vorhandenen Reader und Writer des Kerns:
+
+```python
+flow5.save_project("flying_wing.fl5")             # alles: Profile mit Scharnieren, Polaren, Flugzeuge, Klappen, Ergebnisse
+contents = flow5.load_project("flying_wing.fl5")  # ersetzt die Datenbank wie reset(); alte Handles werden ungültig
+contents.foils, contents.polars, contents.planes, contents.plane_polars
+plane.to_xml("plane.xml")                         # wie der XML-Export der GUI: Profile per Name + "<Profil>.dat" daneben
+t1.to_xml("t1.xml")                               # Polar-Definition wie der XML-Export der GUI
+```
+
+Das `.fl5`-Format ist das der GUI. Nach dem Laden werden alle Flugzeuge mit derselben Mesh-Art vernetzt (`thick_surfaces` wie bei `Plane.from_xml`); laufen können nur die Polaren dieser Art. Flugzeuge aus STL-Dateien und externe Polaren bekommen kein Handle. Scheitert das Laden, ist die Datenbank leer; abgeschnittene Dateien erkennt der Kern-Reader nicht immer. `Plane.to_xml` schreibt zusätzlich jedes Profil als `<Profilname>.dat` neben das XML (überschreibt vorhandene Dateien; Profilnamen mit Pfadtrennern werden abgelehnt, jede Datei wird nach dem Schreiben geprüft); Scharniere stehen in keiner der beiden Dateien, nur im `.fl5`. Der Kern-Roundtrip ist nicht bitgleich: Im Referenzfall weichen Neuberechnungen nach dem Laden relativ um etwa 1,5e-6 (CL) bzw. 7e-5 (α_trim) ab; gespeicherte Ergebnisse bleiben unverändert. Ein Notebook, das FlyingWingFlaps vollständig in Python nachbaut, liegt unter `examples/flying_wing_flaps.ipynb`.
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.

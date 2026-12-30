@@ -3,6 +3,10 @@
 // Ownership and locking: see session.h.
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -11,6 +15,7 @@
 #include <tuple>
 #include <vector>
 
+#include <QFile>
 #include <gmsh.h>
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -25,6 +30,8 @@
 #include <planepolar.h>
 #include <planexfl.h>
 #include <wingxfl.h>
+#include <xmlplanepolarwriter.h>
+#include <xmlplanewriter.h>
 
 #include "plane_handles.h"
 #include "session.h"
@@ -110,6 +117,76 @@ std::vector<int> flap_counts(PlaneXfl const *plane)
     return counts;
 }
 
+template <typename Writer, typename Write> void write_xml_file(std::string const &path, Write const &write)
+{
+    QFile file(QString::fromStdString(path));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text))
+        throw std::runtime_error("cannot open " + path + " for writing");
+    Writer writer(file);
+    write(writer);
+    bool const failed = writer.hasError();
+    file.close();
+    if (failed || file.error() != QFileDevice::NoError)
+        throw std::runtime_error("writing " + path + " failed");
+}
+
+std::set<std::string> plane_foil_names(PlaneXfl const *plane)
+{
+    std::set<std::string> names;
+    for (int iw = 0; iw < plane->nWings(); ++iw)
+        for (int is = 0; is < plane->wingAt(iw)->nSections(); ++is)
+            names.insert({plane->wingAt(iw)->leftFoilName(is), plane->wingAt(iw)->rightFoilName(is)});
+    return names;
+}
+
+void ensure_safe_file_name(std::string const &foil)
+{
+    bool const unsafe = foil.empty() || foil == "." || foil == ".." ||
+                        foil.find_first_of(std::string("/\\:\0", 4)) != std::string::npos;
+    if (unsafe)
+        throw std::invalid_argument("foil name '" + foil + "' cannot be used as a file name for the XML export");
+}
+
+std::string without_carriage_returns(std::string text)
+{
+    std::erase(text, '\r');
+    return text;
+}
+
+/** The writer silently skips foil files it cannot open; compare each file with the foil instead. */
+void ensure_foil_files_written(std::filesystem::path const &directory, std::set<std::string> const &foils)
+{
+    for (std::string const &name : foils)
+    {
+        std::string expected;
+        Objects2d::foil(name)->exportFoilToDat(expected);
+        std::filesystem::path const file = directory / (name + ".dat");
+        if (!std::filesystem::is_regular_file(file))
+            throw std::runtime_error("writing the foil file " + file.string() + " failed");
+        std::ifstream in(file, std::ios::binary);
+        std::string const written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        if (without_carriage_returns(written) != without_carriage_returns(expected))
+            throw std::runtime_error("writing the foil file " + file.string() + " failed");
+    }
+}
+
+void plane_to_xml(PlaneHandle const &handle, std::string const &path)
+{
+    PlaneXfl const *plane = handle.get();
+    std::set<std::string> const foils = plane_foil_names(plane);
+    for (std::string const &foil : foils)
+        ensure_safe_file_name(foil);
+    // false: foils by name, plus one <foil>.dat per foil next to the XML (XflXmlWriter::writeWing)
+    write_xml_file<XmlPlaneWriter>(path, [&](XmlPlaneWriter &writer) { writer.writeXMLPlane(*plane, false); });
+    ensure_foil_files_written(std::filesystem::absolute(path).parent_path(), foils);
+}
+
+void plane_polar_to_xml(PlanePolarHandle const &handle, std::string const &path)
+{
+    PlanePolar const *polar = handle.get();
+    write_xml_file<XmlPlanePolarWriter>(path, [&](XmlPlanePolarWriter &writer) { writer.writeXMLWPolar(polar); });
+}
+
 PlanePolarHandle load_plane_polar(std::string const &path, PlaneHandle const &plane_handle,
                                   std::optional<std::string> const &name)
 {
@@ -190,6 +267,11 @@ void bind_planes(nb::module_ &m)
                     nb::arg("thick_surfaces") = false,
                     "Read a plane with the existing XML reader and build its triangular mesh. The foils it "
                     "references must already exist.")
+        .def("to_xml", &plane_to_xml, nb::arg("path"),
+             "Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; "
+             "the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files "
+             "(foil names must be plain file names). Hinges are not part of either file, use save_project to "
+             "keep them.")
         .def_prop_ro("name", [](PlaneHandle const &h) { return h.get()->name(); })
         .def_prop_ro("thick_surfaces", [](PlaneHandle const &h) { return h.thick_surfaces; })
         .def_prop_ro("projected_span", [](PlaneHandle const &h) { return h.get()->projectedSpan(); })
@@ -216,6 +298,8 @@ void bind_planes(nb::module_ &m)
         .def_static("from_xml", &load_plane_polar, nb::arg("path"), nb::arg("plane"), nb::arg("name") = nb::none(),
                     "Read an analysis definition with the existing XML reader and attach it to the plane "
                     "(the plane name in the file is ignored).")
+        .def("to_xml", &plane_polar_to_xml, nb::arg("path"),
+             "Write the analysis definition with the existing XML writer (as the GUI's export).")
         .def_prop_ro("name", [](PlanePolarHandle const &h) { return h.get()->name(); })
         .def_prop_ro("plane_name", [](PlanePolarHandle const &h) { return h.get()->planeName(); })
         .def_prop_ro("type", [](PlanePolarHandle const &h) { return int(h.get()->type()) + 1; },

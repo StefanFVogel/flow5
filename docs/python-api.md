@@ -2,7 +2,7 @@
 
 Teil von Epic #1, baut auf #4 (`flow5._core`, PRs #13/#15), #3 (`docs/flaps.md`, Referenzfall `FlyingWingFlaps`) und #8 (`docs/time-response.md`) auf.
 
-**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse), Teil-PR 3 (Trimmung, Zeitantwort). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet. Trimmung und Zeitantwort: `trim(plane, t7, target, bracket)` statt `trim(t7, …)`, mehrere Controls als `forced_response(controls={name: verlauf}, …)`; statt eines `StabilityPoint`-Handles kopiert das Ergebnis die Daten des Punkts, die Zeitantwort baut daraus einen Kern-`PlaneOpp` neu auf.
+**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse), Teil-PR 3 (Trimmung, Zeitantwort), Teil-PR 4 (`.fl5`/XML-I/O, Abdeckungs-Matrix, Notebook). Offen: 2D-Polaren T2–T4/T6 (Benennung in Klärung, s. Abdeckungs-Matrix). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet. Trimmung und Zeitantwort: `trim(plane, t7, target, bracket)` statt `trim(t7, …)`, mehrere Controls als `forced_response(controls={name: verlauf}, …)`; statt eines `StabilityPoint`-Handles kopiert das Ergebnis die Daten des Punkts, die Zeitantwort baut daraus einen Kern-`PlaneOpp` neu auf.
 
 ## Ziele und Rahmen
 
@@ -90,6 +90,43 @@ resp.time, resp["u"], resp["w"], resp["q"], resp["theta"]  # SI / rad
 - Der Kern rechnet **ein AVL-Control pro Lauf** (Entscheidung zu #8). Mehrere Controls gleichzeitig: Das System dy/dt = A·y + B·u ist linear und RK4 ist eine lineare Abbildung in (y, u) → die **Summe der Einzelantworten ist (bis auf Rundung) gleich der Antwort auf alle Eingaben zugleich**. Umgesetzt (E6): `FlightState.forced_response` rechnet je Control einen Kern-Lauf und summiert; Test gegen RK4 mit allen Eingaben zugleich.
 - Die Kern-Funktionen lesen vom Punkt nur Polartyp, V, die Zustandsmatrizen A/B und die Eigenwerte/-vektoren. `StabilityResult` kopiert genau diese Daten, die Bindings bauen daraus für jeden Aufruf einen `PlaneOpp` neu auf – kein zusätzliches Handle, keine Lebensdauer-Kopplung an die Polare.
 
+## Abdeckung: GUI-Funktion → Python-API
+
+Stand Teil-PR 4. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Grund). Geprüft gegen die Module von `flow5-app` (`xdirect`, `xplane`, `xsail`, `script`, `interfaces/editors`, `interfaces/exchange`, `interfaces/optim`).
+
+| GUI-Bereich | Funktion | Python | Anmerkung |
+|---|---|---|---|
+| Profile (`foiledit`) | NACA, `.dat` laden, Umpanelung, Interpolation | ✓ | `Foil.naca`, `Foil.from_dat`, `repanel`, `Foil.interpolate` |
+| | TE-/LE-Scharnier | ✓ | `set_te_flap`, `set_le_flap`, `te_hinge`/`le_hinge` |
+| | `.dat`-Export | ✓ | `Foil.to_dat` |
+| | Splines, Wölbung/Dicke, LE-Radius, TE-Spalt, Normieren, Skalieren, Koordinaten-Editor | – | Werkzeuge zum Formen; in Python über eigene Koordinaten + `.dat` (`Foil.from_dat`) erreichbar. Kandidat für ein Folge-Issue, falls gebraucht |
+| 2D-Analyse (`xdirect`) | T1-Polare, α-Sequenz (XFoil) | ✓ | `Polar.fixed_speed`, `run_xfoil` |
+| | T2/T3/T4/T6, CL-Sequenz, 2D-Klappenwinkel | – | **offen**: Benennung neben den 3D-Klassen in Klärung (Rückfrage in #5) |
+| | Batch über mehrere Re/Profile | ◐ | Python-Schleife über `Polar.fixed_speed` + `run_xfoil` |
+| | Operating Points (Cp, Grenzschicht) | – | `run_xfoil` verwirft die OpPoints (Speicher); Kandidat für ein Folge-Issue |
+| | Polar-Export CSV | ✓ | `Polar.export_csv`, `Polar.data` |
+| Flugzeug (`planeedit`, `wingedit`) | Flügel, Sektionen, Verteilungen, Höhen-/Seitenleitwerk, Massen | ✓ | `WingSpec`, `Section`, `PointMass`, `build_plane` (E1) |
+| | Klappen (aus Profil-Scharnieren) | ✓ | `Plane.flaps` (E3) |
+| | Verschieben/Drehen/Skalieren | ◐ | deklarativ: geänderte Beschreibung neu bauen; `WingSpec.position`, `rx`, `ry` |
+| Rumpf (`fuseedit`) | NURBS-Rumpf | ◐ | nur aus Flugzeug-XML oder `.fl5`; Rumpf-Mesh `Plane.mesh_fuse`; Baukasten = Folge-Issue (E7) |
+| | STL-/OCC-Rumpf, STL-Flugzeug | – | Import über `flow5-io-lib` vorhanden, aber ohne Handle-Modell; `load_project` überspringt STL-Flugzeuge |
+| 3D-Analyse (`xplane`) | Polaren T1–T8 | ✓ | eine Klasse je Typ (E2), `create_polar`, `run`, `run_points` |
+| | Methoden VLM1/VLM2/Quads/Tri-linear/Tri-uniform, viskos, Bodeneffekt, Referenzmaße, Trägheit | ✓ | `PlanePolarSpec` |
+| | LLT | – | nicht gebunden: LLT ist im Kern ein eigener Task (`LLTTask`) neben `PlaneTask`; bei Bedarf Folge-Issue |
+| | Batch | ◐ | Python-Schleife |
+| | Ergebnisse: Beiwerte, Scharniermomente, Spannweitenverteilung, Polar-Tabelle | ✓ | `PlaneOpp`, `PlaneResults` (NumPy, pandas optional, E5) |
+| | Cp-/Panel-Daten, Stromlinien, 3D-Ansicht | – | Darstellung; Panel-Daten wären über `exportAllPOpps` erreichbar, bewusst nicht gebunden |
+| Stabilität (`xplane`) | Derivate, Zustandsmatrizen, Eigenwerte/-vektoren | ✓ | `StabilityResult` |
+| | Zeitantwort, Modenanimation | ✓ | `FlightState.forced_response/initial_response/modal_response/mode_position`; mehrere Controls per Überlagerung (E6) |
+| | Trimm-Inverse (Ziel-V/CL/α) | ✓ | neu, nicht in der GUI: `trim`, `TrimSolver` (E4) |
+| Boote/Segel (`xsail`) | Segel, Rümpfe, Boot-Polaren | – | nicht Teil des Auftrags von #5 (Profile, Flugzeuge, Klappen, Trimmung) |
+| Optimierung (`interfaces/optim`) | Partikelschwarm | – | in Python mit SciPy & Co. über `build_plane`/`run` einfacher; nicht gebunden |
+| Dateien | `.fl5` laden/speichern | ✓ | `save_project`, `load_project` (E7) |
+| | Flugzeug-/Polar-XML Import | ✓ | `Plane.from_xml`, `PlanePolar.from_xml` |
+| | Flugzeug-/Polar-XML Export | ✓ | `Plane.to_xml` (Profile per Name + `<Profil>.dat` daneben, ohne Scharniere), `PlanePolar.to_xml`; vorhandene Writer. Die Option „Profile als Datei“ des Writers ist im Kern vertauscht (schreibt Verweise ohne Dateien) und wird nicht angeboten |
+| | STL-/CAD-Export | – | Darstellung/Fertigung, außerhalb von #5 |
+| Skripte (`script`) | XML-Skripte (`xflexecutor`) | – | bleibt in `flow5-app` (Entscheidung #1); Python ersetzt die Skripte |
+
 ## Entscheidungen (getroffen 2026-12-29)
 
 | | Frage | Optionen | Vorschlag |
@@ -109,3 +146,4 @@ resp.time, resp["u"], resp["w"], resp["q"], resp["theta"]  # SI / rad
 3. **Polaren T1–T8 + Ergebnisse**: Polar-Klassen, `run`, Stabilitätsderivate/Eigenwerte, 2D-Polaren T2–T4/T6; Test: T1-Sweep und T7-Tabelle = C++-Ausgabe von FlyingWingFlaps.
 4. **Flugzustand, Trimmung, Zeitantwort**: `trim`, `StabilityPoint`, Zeitantwort (+ ggf. Überlagerung); Test: Trimmpunkt δ = −3° (α = 7,86°, V = 7,90 m/s) und Zeitantwort = C++.
 5. **Doku**: Abdeckungs-Matrix „GUI-Funktion → Python-API“, Notebook FlyingWingFlaps, I/O (`.fl5`, XML-Export).
+6. **2D-Polaren T2–T4/T6** (aus Punkt 3 abgetrennt, Benennung in Klärung).
