@@ -51,6 +51,16 @@ from flow5.flight_state import (
     trimmed_state,
     trim,
 )
+from flow5.foil_polars import (
+    FoilControlPolar,
+    FoilFixedAlphaPolar,
+    FoilFixedLiftPolar,
+    FoilFixedSpeedPolar,
+    FoilResults,
+    FoilRubberChordPolar,
+    create_foil_polar,
+    run_foil,
+)
 from flow5.geometry import PanelDistribution, PointMass, Section, WingSpec, WingType, build_plane
 
 __all__ = [
@@ -66,6 +76,12 @@ __all__ = [
     "FlapSweepStep",
     "FlightState",
     "Foil",
+    "FoilControlPolar",
+    "FoilFixedAlphaPolar",
+    "FoilFixedLiftPolar",
+    "FoilFixedSpeedPolar",
+    "FoilResults",
+    "FoilRubberChordPolar",
     "GlidePolar",
     "Inertia",
     "Lift",
@@ -92,12 +108,14 @@ __all__ = [
     "WingSpec",
     "WingType",
     "build_plane",
+    "create_foil_polar",
     "create_polar",
     "foil_names",
     "load_project",
     "plane_names",
     "reset",
     "run",
+    "run_foil",
     "run_plane",
     "run_points",
     "run_xfoil",

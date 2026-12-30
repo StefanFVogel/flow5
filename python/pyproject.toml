@@ -12,9 +12,13 @@ license = "GPL-3.0-or-later"
 dependencies = ["numpy>=1.26"]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "pandas>=2", "pyyaml>=6", "pydantic>=2"]
+test = ["pytest>=8", "pandas>=2", "pyyaml>=6", "pydantic>=2", "mcp>=2.4,<3"]
 dataframe = ["pandas>=2"]
 yaml = ["pyyaml>=6"]
+mcp = ["mcp>=2.4,<3"]
+
+[project.scripts]
+flow5-mcp = "flow5.mcp_server:main"
 
 [tool.scikit-build]
 minimum-version = "build-system.requires"
