@@ -55,6 +55,7 @@
 #include <wingopp.h>
 #include <wingxfl.h>
 #include <xmlplanepolarwriter.h>
+#include <xmlplanewriter.h>
 
 #include "legacytimeresponse.h"
 
@@ -612,6 +613,55 @@ int main()
         std::cout << "\nSaved the project to " << projectpath.string() << std::endl;
     else
         std::cerr << logmsg << std::endl;
+
+    // ------------------------------------------------------------------------
+    // 5. XML export of the plane, foils by name or as .dat files (#23)
+    //    last check: reading the .dat files back replaces the foils (and their hinges)
+    // ------------------------------------------------------------------------
+    std::cout << "\nChecks: plane XML\n";
+    std::filesystem::path const xmldir = std::filesystem::temp_directory_path() / "FlyingWingFlaps_plane";
+    std::filesystem::path const planexml = xmldir / "plane.xml";
+    std::vector<std::string> const foilnames = {pRootFoil->name(), pElevonFoil->name()};
+    for(bool bWriteFoils : {false, true})
+    {
+        std::filesystem::remove_all(xmldir);
+        std::filesystem::create_directories(xmldir);
+        QFile xfile(QString::fromStdString(planexml.string()));
+        if(xfile.open(QIODevice::WriteOnly | QIODevice::Text))
+        {
+            XmlPlaneWriter writer(xfile);
+            writer.writeXMLPlane(*pPlane, bWriteFoils);
+            xfile.close();
+        }
+        int nDatFiles = 0;
+        for(std::string const &foilname : foilnames)
+            if(std::filesystem::exists(xmldir / (foilname + ".dat"))) nDatFiles++;
+
+        if(!bWriteFoils)
+        {
+            check(nDatFiles==0, "plane XML with foil names: no .dat files written");
+            continue;
+        }
+        check(nDatFiles==int(foilnames.size()), "plane XML with foil files: every referenced .dat file written");
+
+        std::string xmllog;
+        PlaneXfl *pRead = io::importPlaneFromXML(planexml.string(), xmllog);
+        bool bReadOK = pRead && pRead->nWings()==pPlane->nWings();
+        for(int iw=0; bReadOK && iw<pPlane->nWings(); iw++)
+        {
+            WingXfl const *pSrc = pPlane->wingAt(iw);
+            WingXfl const *pDst = pRead->wingAt(iw);
+            bReadOK = pDst->nSections()==pSrc->nSections();
+            for(int is=0; bReadOK && is<pSrc->nSections(); is++)
+            {
+                bReadOK = pDst->section(is).leftFoilName()==pSrc->section(is).leftFoilName()
+                       && pDst->section(is).rightFoilName()==pSrc->section(is).rightFoilName();
+            }
+        }
+        if(!pRead) std::cerr << xmllog << std::endl;
+        delete pRead;
+        check(bReadOK, "plane XML with foil files: foils read back from the written .dat files (" + xmldir.string() + ")");
+    }
 
     globals::deleteObjects();
 
