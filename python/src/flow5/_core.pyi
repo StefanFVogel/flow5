@@ -388,9 +388,9 @@ class Plane:
     def wing_names(self) -> list[str]:
         """Wing names in build or file order."""
 
-    def mesh_fuse(self, wings: Sequence[int], n_curvature: int, min_size: float, max_size: float) -> str:
+    def mesh_fuse(self, wings: Sequence[int], n_curvature: int, min_size: float, max_size: float, discard_results: bool = False) -> str:
         """
-        Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order); call before the first run. Releases the GIL while meshing. Returns the meshing log.
+        Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order). If the plane has results, raises RuntimeError unless discard_results=True, which deletes the operating points and polar data of all its polars (as the GUI does); the polar definitions stay and can be changed again. Releases the GIL while meshing. Returns the meshing log.
         """
 
     def __repr__(self) -> str: ...

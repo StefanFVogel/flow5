@@ -76,7 +76,7 @@ void ensure_gmsh()
 }
 
 std::string mesh_fuse(PlaneHandle const &handle, std::vector<int> const &wings, int n_curvature, double min_size,
-                      double max_size)
+                      double max_size, bool discard_results)
 {
     PlaneXfl *plane = handle.get();
     if (plane->nFuse() == 0)
@@ -90,6 +90,14 @@ std::string mesh_fuse(PlaneHandle const &handle, std::vector<int> const &wings, 
         !std::isfinite(max_size))
         throw std::invalid_argument("require 1 <= n_curvature <= " + std::to_string(MAX_GMSH_CURVATURE_ELEMENTS) +
                                     " and " + std::to_string(MIN_FUSE_MESH_SIZE) + " <= min_size <= max_size [m]");
+    // as the GUI (XPlane::setModPlane): results of the old geometry go, the polar definitions stay
+    if(Objects3d::hasResults(plane))
+    {
+        if(!discard_results)
+            throw std::runtime_error("plane '" + handle.name + "' has results; pass discard_results=True to " +
+                                     "delete them (as the GUI does) or build a new plane");
+        Objects3d::deletePlaneResults(plane, false);
+    }
 
     ensure_gmsh();
     Fuse *fuse = plane->fuse(0);
@@ -280,10 +288,11 @@ void bind_planes(nb::module_ &m)
         .def_prop_ro("flaps", &plane_flaps, "Trailing-edge flaps in the core's order (per wing, left to right tip).")
         .def_prop_ro("wing_names", &plane_wing_names, "Wing names in build or file order.")
         .def("mesh_fuse", &mesh_fuse, nb::arg("wings"), nb::arg("n_curvature"), nb::arg("min_size"),
-             nb::arg("max_size"),
-             "Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order); "
-             "call before the first run. "
-             "Releases the GIL while meshing. Returns the meshing log.")
+             nb::arg("max_size"), nb::arg("discard_results") = false,
+             "Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order). "
+             "If the plane has results, raises RuntimeError unless discard_results=True, which deletes the "
+             "operating points and polar data of all its polars (as the GUI does); the polar definitions stay "
+             "and can be changed again. Releases the GIL while meshing. Returns the meshing log.")
         .def("__repr__", [](PlaneHandle const &h) { return "<flow5.Plane '" + h.name + "'>"; });
 
     nb::class_<PlanePolarHandle>(m, "PlanePolar", "Handle to a plane polar stored in the process-wide database.")

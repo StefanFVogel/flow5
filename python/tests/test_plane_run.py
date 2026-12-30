@@ -149,6 +149,40 @@ def test_polar_cannot_change_after_results() -> None:
         polar.viscous = True
 
 
+def remesh_planerun4_fuse(plane: flow5.Plane, discard_results: bool = False) -> str:
+    return plane.mesh_fuse(
+        PLANERUN4_FUSE_WINGS,
+        PLANERUN4_FUSE_CURVATURE,
+        PLANERUN4_FUSE_MIN_SIZE,
+        PLANERUN4_FUSE_MAX_SIZE,
+        discard_results=discard_results,
+    )
+
+
+def test_geometry_change_after_a_run_is_rejected() -> None:
+    plane, polar = make_planerun4_case()
+    flow5.run_plane(plane, polar, PLANERUN4_ALPHAS[:1])
+
+    with pytest.raises(RuntimeError, match="has results; pass discard_results=True"):
+        remesh_planerun4_fuse(plane)
+    with pytest.raises(ValueError, match="min_size"):
+        plane.mesh_fuse(PLANERUN4_FUSE_WINGS, PLANERUN4_FUSE_CURVATURE, 1e-9, PLANERUN4_FUSE_MAX_SIZE, discard_results=True)
+    assert polar.size == 1
+
+
+def test_geometry_change_can_discard_the_results() -> None:
+    plane, polar = make_planerun4_case()
+    flow5.run_plane(plane, polar, PLANERUN4_ALPHAS[:1])
+
+    remesh_planerun4_fuse(plane, discard_results=True)
+
+    assert polar.size == 0
+    polar.viscous = False
+    opps = flow5.run_plane(plane, polar, PLANERUN4_ALPHAS[:1])
+    assert [opp.alpha for opp in opps] == PLANERUN4_ALPHAS[:1]
+    assert polar.size == 1
+
+
 def test_plane_needs_its_foils() -> None:
     with pytest.raises(ValueError, match="not in the database"):
         flow5.Plane.from_xml(str(DATA / "flying_wing_elevons.xml"))
