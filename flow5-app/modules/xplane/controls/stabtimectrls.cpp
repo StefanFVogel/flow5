@@ -36,7 +36,6 @@
 #include <QVBoxLayout>
 #include <QHeaderView>
 #include <QTimer>
-#include <complex>
 
 
 #include <api/constants.h>
@@ -44,6 +43,7 @@
 #include <api/planeopp.h>
 #include <api/planepolar.h>
 #include <api/planexfl.h>
+#include <api/stabtimeresponse.h>
 #include <api/units.h>
 #include <api/flow5-io.h>
 
@@ -834,20 +834,18 @@ void StabTimeCtrls::fillCurveList()
 }
 
 
-double StabTimeCtrls::getControlInput(const double &time) const
+stability::ControlHistory StabTimeCtrls::controlHistory() const
 {
     BSpline const &spline = m_pSplGraphWt->spline();
-    if(time<0.0) return 0.0;
-    if(time>=spline.lastCtrlPoint().x) return 0.0;
-    for(int io=1; io<spline.outputSize(); io++)
+    stability::ControlHistory ctrl;
+    ctrl.m_Time.resize(spline.outputSize());
+    ctrl.m_Value.resize(spline.outputSize());
+    for(int io=0; io<spline.outputSize(); io++)
     {
-        if(spline.outputPt(io-1).x<=time && time<spline.outputPt(io).x)
-        {
-            double tau = (time - spline.outputPt(io-1).x)/(spline.outputPt(io).x-spline.outputPt(io-1).x);
-            return spline.outputPt(io-1).y + tau * (spline.outputPt(io).y-spline.outputPt(io-1).y);
-        }
+        ctrl.m_Time[io]  = spline.outputPt(io).x;
+        ctrl.m_Value[io] = spline.outputPt(io).y;
     }
-    return 0.0;
+    return ctrl;
 }
 
 
@@ -862,48 +860,17 @@ void StabTimeCtrls::fillTimeCurve(PlaneOpp const*pPOpp, Curve **pCurve)
 
 void StabTimeCtrls::fillCurvesForcedResponse(PlaneOpp const*pPOpp, Curve **pCurve)
 {
-    // Builds the forced response from the state matrix and the forced input matrix
-    // using a RK4 integration scheme.
-    // The forced input is interpolated in the control history defined in the input table.
+    // The forced response is calculated in flow5-lib, see stability::forcedResponse().
+    // The forced input is interpolated in the control history defined in the input graph.
 
     if(pPOpp->m_BLong.size()==0) return;
 
     bool bLongitudinal = isStabLongitudinal();
 
-    double A[4][4];    memset(A, 0, 16*sizeof(double));
-    double m[5][4];    memset(m, 0, 20*sizeof(double));
-    double B[]{0,0,0,0};
-    double y[]{0,0,0,0};
-    double yp[]{0,0,0,0};
-
-
     if(!pPOpp || !pPOpp->isType7()) return;//nothing to plot
 
     int iAVLCtrl = m_pcbAVLControls->currentIndex();
     if(iAVLCtrl<0||iAVLCtrl>=m_pcbAVLControls->count()) return;
-
-    if(bLongitudinal)
-    {
-        memcpy(A, pPOpp->m_ALong, 4*4*sizeof(double));
-        if(pPOpp->m_BLong.size())
-        {
-            B[0] = pPOpp->m_BLong.at(iAVLCtrl).at(0);
-            B[1] = pPOpp->m_BLong.at(iAVLCtrl).at(1);
-            B[2] = pPOpp->m_BLong.at(iAVLCtrl).at(2);
-            B[3] = pPOpp->m_BLong.at(iAVLCtrl).at(3);
-        }
-    }
-    else
-    {
-        memcpy(A, pPOpp->m_ALat, 4*4*sizeof(double));
-        if(pPOpp->m_BLat.size())
-        {
-            B[0] = pPOpp->m_BLat.at(iAVLCtrl).at(0);
-            B[1] = pPOpp->m_BLat.at(iAVLCtrl).at(1);
-            B[2] = pPOpp->m_BLat.at(iAVLCtrl).at(2);
-            B[3] = pPOpp->m_BLat.at(iAVLCtrl).at(3);
-        }
-    }
 
     m_Deltat    = deltaT();
     m_TotalTime = totalTime();
@@ -914,98 +881,21 @@ void StabTimeCtrls::fillCurvesForcedResponse(PlaneOpp const*pPOpp, Curve **pCurv
     int TotalPoints  = std::min(1000, int(m_TotalTime/dt));
     int PlotInterval = std::max(1,    int(TotalPoints/200));
 
-    // we are considering forced response from initial steady state, so set
-    // initial conditions to 0
-    double t=0.0, ctrl_t=0.0;
-    y[0] = y[1] = y[2] = y[3] = 0.0;
-    pCurve[0]->appendPoint(0.0, y[0]);
-    pCurve[1]->appendPoint(0.0, y[1]);
-    pCurve[2]->appendPoint(0.0, y[2]);
-    pCurve[3]->appendPoint(0.0, y[3]);
+    stability::TimeResponse response;
+    if(!stability::forcedResponse(*pPOpp, bLongitudinal, iAVLCtrl, controlHistory(), dt, TotalPoints, response)) return;
 
-    // RK4
-    for(int i=0; i<TotalPoints; i++)
+    // point 0 is the initial steady state, point i+1 the state after the time step i
+    pCurve[0]->appendPoint(0.0, response.m_State[0][0]);
+    pCurve[1]->appendPoint(0.0, response.m_State[0][1]);
+    pCurve[2]->appendPoint(0.0, response.m_State[0][2]);
+    pCurve[3]->appendPoint(0.0, response.m_State[0][3]);
+
+    for(int i=0; i<response.size()-1; i++)
     {
-        //initial slope m1
-        m[0][0] = A[0][0]*y[0] + A[0][1]*y[1] + A[0][2]*y[2] + A[0][3]*y[3];
-        m[0][1] = A[1][0]*y[0] + A[1][1]*y[1] + A[1][2]*y[2] + A[1][3]*y[3];
-        m[0][2] = A[2][0]*y[0] + A[2][1]*y[1] + A[2][2]*y[2] + A[2][3]*y[3];
-        m[0][3] = A[3][0]*y[0] + A[3][1]*y[1] + A[3][2]*y[2] + A[3][3]*y[3];
-
-        ctrl_t = getControlInput(t);
-        m[0][0] += B[0] * ctrl_t;
-        m[0][1] += B[1] * ctrl_t;
-        m[0][2] += B[2] * ctrl_t;
-        m[0][3] += B[3] * ctrl_t;
-
-        //middle point m2
-        yp[0] = y[0] + dt/2.0 * m[0][0];
-        yp[1] = y[1] + dt/2.0 * m[0][1];
-        yp[2] = y[2] + dt/2.0 * m[0][2];
-        yp[3] = y[3] + dt/2.0 * m[0][3];
-
-        m[1][0] = A[0][0]*yp[0] + A[0][1]*yp[1] + A[0][2]*yp[2] + A[0][3]*yp[3];
-        m[1][1] = A[1][0]*yp[0] + A[1][1]*yp[1] + A[1][2]*yp[2] + A[1][3]*yp[3];
-        m[1][2] = A[2][0]*yp[0] + A[2][1]*yp[1] + A[2][2]*yp[2] + A[2][3]*yp[3];
-        m[1][3] = A[3][0]*yp[0] + A[3][1]*yp[1] + A[3][2]*yp[2] + A[3][3]*yp[3];
-
-        ctrl_t = getControlInput(t+dt/2.0);
-        m[1][0] += B[0] * ctrl_t;
-        m[1][1] += B[1] * ctrl_t;
-        m[1][2] += B[2] * ctrl_t;
-        m[1][3] += B[3] * ctrl_t;
-
-        //second point m3
-        yp[0] = y[0] + dt/2.0 * m[1][0];
-        yp[1] = y[1] + dt/2.0 * m[1][1];
-        yp[2] = y[2] + dt/2.0 * m[1][2];
-        yp[3] = y[3] + dt/2.0 * m[1][3];
-
-        m[2][0] = A[0][0]*yp[0] + A[0][1]*yp[1] + A[0][2]*yp[2] + A[0][3]*yp[3];
-        m[2][1] = A[1][0]*yp[0] + A[1][1]*yp[1] + A[1][2]*yp[2] + A[1][3]*yp[3];
-        m[2][2] = A[2][0]*yp[0] + A[2][1]*yp[1] + A[2][2]*yp[2] + A[2][3]*yp[3];
-        m[2][3] = A[3][0]*yp[0] + A[3][1]*yp[1] + A[3][2]*yp[2] + A[3][3]*yp[3];
-
-        ctrl_t = getControlInput(t+dt/2.0);
-
-        m[2][0] += B[0] * ctrl_t;
-        m[2][1] += B[1] * ctrl_t;
-        m[2][2] += B[2] * ctrl_t;
-        m[2][3] += B[3] * ctrl_t;
-
-        //third point m4
-        yp[0] = y[0] + dt * m[2][0];
-        yp[1] = y[1] + dt * m[2][1];
-        yp[2] = y[2] + dt * m[2][2];
-        yp[3] = y[3] + dt * m[2][3];
-
-        m[3][0] = A[0][0]*yp[0] + A[0][1]*yp[1] + A[0][2]*yp[2] + A[0][3]*yp[3];
-        m[3][1] = A[1][0]*yp[0] + A[1][1]*yp[1] + A[1][2]*yp[2] + A[1][3]*yp[3];
-        m[3][2] = A[2][0]*yp[0] + A[2][1]*yp[1] + A[2][2]*yp[2] + A[2][3]*yp[3];
-        m[3][3] = A[3][0]*yp[0] + A[3][1]*yp[1] + A[3][2]*yp[2] + A[3][3]*yp[3];
-
-        ctrl_t = getControlInput(t+dt);
-
-        m[3][0] += B[0] * ctrl_t;
-        m[3][1] += B[1] * ctrl_t;
-        m[3][2] += B[2] * ctrl_t;
-        m[3][3] += B[3] * ctrl_t;
-
-        //final slope m5
-        m[4][0] = 1./6. * (m[0][0] + 2.0*m[1][0] + 2.0*m[2][0] + m[3][0]);
-        m[4][1] = 1./6. * (m[0][1] + 2.0*m[1][1] + 2.0*m[2][1] + m[3][1]);
-        m[4][2] = 1./6. * (m[0][2] + 2.0*m[1][2] + 2.0*m[2][2] + m[3][2]);
-        m[4][3] = 1./6. * (m[0][3] + 2.0*m[1][3] + 2.0*m[2][3] + m[3][3]);
-
-        y[0] += m[4][0] * dt;
-        y[1] += m[4][1] * dt;
-        y[2] += m[4][2] * dt;
-        y[3] += m[4][3] * dt;
-        t +=dt;
-        if(fabs(y[0])>1.e10 || fabs(y[1])>1.e10 || fabs(y[2])>1.e10  || fabs(y[3])>1.e10 ) break;
-
         if(i%PlotInterval==0)
         {
+            double t = response.m_Time[i+1];
+            std::array<double,4> const &y = response.m_State[i+1];
             if(bLongitudinal)
             {
                 pCurve[0]->appendPoint(t, y[0]*Units::mstoUnit());
@@ -1027,13 +917,8 @@ void StabTimeCtrls::fillCurvesForcedResponse(PlaneOpp const*pPOpp, Curve **pCurv
 
 void StabTimeCtrls::fillCurvesPerturbation(PlaneOpp const*pPOpp, Curve **pCurve)
 {
-    // The time response is calculated analytically based on the eigenvalues and eigenvectors
-    std::complex<double> M[16];// the modal matrix
-    std::complex<double> InvM[16];// the inverse of the modal matrix
-    std::complex<double> q[4],q0[4],y[4];//the part of each mode in the solution
-
-    std::complex<double> in[4];
-
+    // The time response is calculated analytically in flow5-lib based on the eigenvalues
+    // and eigenvectors, see stability::initialConditionResponse() and stability::modalResponse().
     if(!pPOpp || !pPOpp->isType7()) return;
 
     bool bLongitudinal = isStabLongitudinal();
@@ -1050,66 +935,29 @@ void StabTimeCtrls::fillCurvesPerturbation(PlaneOpp const*pPOpp, Curve **pCurve)
     m_TimeInput[2] = m_pfeStabVar3->value();
     m_TimeInput[3] = 0.0;//we start with an initial 0.0 value for pitch or bank angles
 
+    stability::TimeResponse response;
     if(m_ResponseType==INITIALCONDITIONS)
     {
         //start with the user input initial conditions
-        in[0] = std::complex<double>(m_TimeInput[0], 0.0);
-        in[1] = std::complex<double>(m_TimeInput[1], 0.0);
-        in[2] = std::complex<double>(m_TimeInput[2], 0.0);
-        in[3] = std::complex<double>(m_TimeInput[3], 0.0);
+        std::array<double,4> const y0{m_TimeInput[0], m_TimeInput[1], m_TimeInput[2], m_TimeInput[3]};
+        if(!stability::initialConditionResponse(*pPOpp, bLongitudinal, y0, dt, TotalPoints, response)) return;
     }
     else if(m_ResponseType==MODALRESPONSE)
     {
         //start with the initial conditions which will excite only the requested mode
-        in[0] = pPOpp->m_EigenVector[m_iCurrentMode][0];
-        in[1] = pPOpp->m_EigenVector[m_iCurrentMode][1];
-        in[2] = pPOpp->m_EigenVector[m_iCurrentMode][2];
-        in[3] = pPOpp->m_EigenVector[m_iCurrentMode][3];
+        if(!stability::modalResponse(*pPOpp, m_iCurrentMode, dt, TotalPoints, response)) return;
     }
     else return;
 
-    //fill the modal matrix
-    int k=0;
-    if(bLongitudinal) k=0; else k=1;
-    for (int i=0; i<4; i++)
+    for(int i=0; i<response.size(); i++)
     {
-        for(int j=0;j<4;j++)
-        {
-            *(M+4*j+i) = pPOpp->m_EigenVector[k*4+i][j];
-        }
-    }
-
-    //Invert the matrix
-    if(!matrix::invert44(M, InvM))
-    {
-    }
-    else
-    {
-        //calculate the modal coefficients at t=0
-        q0[0] = InvM[0] * in[0] + InvM[1] * in[1] + InvM[2] * in[2] + InvM[3] * in[3];
-        q0[1] = InvM[4] * in[0] + InvM[5] * in[1] + InvM[6] * in[2] + InvM[7] * in[3];
-        q0[2] = InvM[8] * in[0] + InvM[9] * in[1] + InvM[10]* in[2] + InvM[11]* in[3];
-        q0[3] = InvM[12]* in[0] + InvM[13]* in[1] + InvM[14]* in[2] + InvM[15]* in[3];
-
-        for(int i=0; i<TotalPoints; i++)
-        {
-            double t = i * dt;
-            q[0] = q0[0] * exp(pPOpp->m_EigenValue[0+k*4]*t);
-            q[1] = q0[1] * exp(pPOpp->m_EigenValue[1+k*4]*t);
-            q[2] = q0[2] * exp(pPOpp->m_EigenValue[2+k*4]*t);
-            q[3] = q0[3] * exp(pPOpp->m_EigenValue[3+k*4]*t);
-            y[0] = *(M+4*0+0) * q[0] +*(M+4*0+1) * q[1] +*(M+4*0+2) * q[2] +*(M+4*0+3) * q[3];
-            y[1] = *(M+4*1+0) * q[0] +*(M+4*1+1) * q[1] +*(M+4*1+2) * q[2] +*(M+4*1+3) * q[3];
-            y[2] = *(M+4*2+0) * q[0] +*(M+4*2+1) * q[1] +*(M+4*2+2) * q[2] +*(M+4*2+3) * q[3];
-            y[3] = *(M+4*3+0) * q[0] +*(M+4*3+1) * q[1] +*(M+4*3+2) * q[2] +*(M+4*3+3) * q[3];
-            if(std::abs(q[0])>1.e10 || std::abs(q[1])>1.e10 || std::abs(q[2])>1.e10  || std::abs(q[3])>1.e10 ) break;
-
-            pCurve[0]->appendPoint(t, y[0].real());
-            if(bLongitudinal) pCurve[1]->appendPoint(t, y[1].real());
-            else                           pCurve[1]->appendPoint(t, y[1].real()*180.0/PI);
-            pCurve[2]->appendPoint(t, y[2].real()*180.0/PI);
-            pCurve[3]->appendPoint(t, y[3].real()*180.0/PI);
-        }
+        double t = response.m_Time[i];
+        std::array<double,4> const &y = response.m_State[i];
+        pCurve[0]->appendPoint(t, y[0]);
+        if(bLongitudinal) pCurve[1]->appendPoint(t, y[1]);
+        else                           pCurve[1]->appendPoint(t, y[1]*180.0/PI);
+        pCurve[2]->appendPoint(t, y[2]*180.0/PI);
+        pCurve[3]->appendPoint(t, y[3]*180.0/PI);
     }
 }
 

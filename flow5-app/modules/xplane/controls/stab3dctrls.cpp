@@ -36,6 +36,7 @@
 #include <api/planeopp.h>
 #include <api/planepolar.h>
 #include <api/planexfl.h>
+#include <api/stabtimeresponse.h>
 #include <api/units.h>
 #include <api/flow5-io.h>
 
@@ -57,9 +58,6 @@ Stab3dCtrls::Stab3dCtrls(QWidget *pParent) : QWidget(pParent)
     setWindowTitle(tr("Stability 3d controls"));
 
     m_iActiveMode = -1;
-
-    memset(m_vabs, 0, sizeof(m_vabs));
-    memset(m_phi,  0, sizeof(m_phi));
 
     m_ModeNormFactor = 1.0;
     m_ModeElapsedTime = 0.0;
@@ -271,25 +269,9 @@ void Stab3dCtrls::onModeSelection()
 }
 
 
-void Stab3dCtrls::setMode(PlaneOpp const *pPOpp)
+void Stab3dCtrls::setMode(PlaneOpp const *)
 {
-    if(!pPOpp || !pPOpp->isType7() || m_iActiveMode<0)
-    {
-        m_vabs[0] = m_vabs[1] = m_vabs[2] = m_vabs[3] = 0.0;
-        m_phi[0]  = m_phi[1]  = m_phi[2]  = m_phi[3]  = 0.0;
-    }
-    else
-    {
-        m_vabs[0] = std::abs(pPOpp->m_EigenVector[m_iActiveMode][0]);
-        m_vabs[1] = std::abs(pPOpp->m_EigenVector[m_iActiveMode][1]);
-        m_vabs[2] = std::abs(pPOpp->m_EigenVector[m_iActiveMode][2]);
-        m_vabs[3] = std::abs(pPOpp->m_EigenVector[m_iActiveMode][3]);
-        m_phi[0]  = std::arg(pPOpp->m_EigenVector[m_iActiveMode][0]);
-        m_phi[1]  = std::arg(pPOpp->m_EigenVector[m_iActiveMode][1]);
-        m_phi[2]  = std::arg(pPOpp->m_EigenVector[m_iActiveMode][2]);
-        m_phi[3]  = std::arg(pPOpp->m_EigenVector[m_iActiveMode][3]);
-    }
-
+    // the mode shape is read from the operating point in stability::modePosition()
     onAnimateRestart();
 }
 
@@ -384,68 +366,12 @@ void Stab3dCtrls::incrementTime(PlaneOpp const*pPOpp, bool bStep)
 
 void Stab3dCtrls::getPosition(PlaneOpp const*pPOpp, int iMode, double t)
 {
-    if(iMode<0 || iMode>7)
-    {
-        memset(m_ModeState, 0, 6*sizeof(double));
-        return;
-    }
-
-    double const *vabs = m_vabs;
-    double const *phi  = m_phi;
-
-    // calculate the new state
-    double sigma = pPOpp->m_EigenValue[iMode].real();
-    double omega = pPOpp->m_EigenValue[iMode].imag();
-    double s2 = sigma*sigma;
-    double o2 = omega*omega;
-
     if(t>=1000) stopAnimate(); // safety limit
 
-    if(s2+o2>PRECISION)
-    {
-        if(iMode<4) // longitudinal
-        {
-            //x, z, theta are evaluated by direct integration of u, w, q
-            m_ModeState[1] = 0.0;
-            m_ModeState[3] = 0.0;
-            m_ModeState[5] = 0.0;
-            m_ModeState[0] = vabs[0]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[0])+omega*sin(omega*t+phi[0]));
-            m_ModeState[2] = vabs[1]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[1])+omega*sin(omega*t+phi[1]));
-            m_ModeState[4] = vabs[2]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[2])+omega*sin(omega*t+phi[2]));
-
-            //add u0 x theta_sum to z component
-            double theta_sum = vabs[3]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[3])+omega*sin(omega*t+phi[3]));
-            m_ModeState[2] -= theta_sum *pPOpp->QInf();
-        }
-        else
-        {
-            //y, phi, psi evaluation
-            m_ModeState[0] = 0.0;
-            m_ModeState[2] = 0.0;
-            m_ModeState[4] = 0.0;
-
-            // integrate (v+u0.psi.cos(theta0)) to get y
-            m_ModeState[1] = vabs[0]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[0])+omega*sin(omega*t+phi[0]));
-
-            //integrate psi = integrate twice r (thanks Matlab !)
-            double psi_sum =   sigma * ( sigma * cos(omega*t+phi[2]) + omega * sin(omega*t+phi[2]))
-                    + omega * (-omega * cos(omega*t+phi[2]) + sigma * sin(omega*t+phi[2]));
-            psi_sum *= vabs[2] * exp(sigma*t)/(s2+o2)/(s2+o2);
-
-            m_ModeState[1] += pPOpp->QInf() * psi_sum;
-
-            // get directly phi from fourth eigenvector component (alternatively integrate p+r.tan(theta0));
-            m_ModeState[3] = vabs[3]*exp(sigma*t)*cos(omega*t+phi[3]);
-
-            // integrate once 'p+r.sin(theta0)' to get heading angle
-            m_ModeState[5] = vabs[2]*exp(sigma*t)/(s2+o2) * (sigma*cos(omega*t+phi[2])+omega*sin(omega*t+phi[2]));
-        }
-    }
-    else
-    {
-        //something went wrong somewhere
-        memset(m_ModeState, 0, 6*sizeof(double));
-    }
+    // calculated in flow5-lib, all 0 for an invalid mode or operating point
+    std::array<double, 6> dof{0,0,0,0,0,0};
+    if(pPOpp) stability::modePosition(*pPOpp, iMode, t, dof);
+    for(int i=0; i<6; i++) m_ModeState[i] = dof[i];
 }
 
 
