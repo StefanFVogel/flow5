@@ -123,7 +123,7 @@ Stand Teil-PR 5. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Gru
 | Optimierung (`interfaces/optim`) | Partikelschwarm | – | in Python mit SciPy & Co. über `build_plane`/`run` einfacher; nicht gebunden |
 | Dateien | `.fl5` laden/speichern | ✓ | `save_project`, `load_project` (E7) |
 | | Flugzeug-/Polar-XML Import | ✓ | `Plane.from_xml`, `PlanePolar.from_xml` |
-| | Flugzeug-/Polar-XML Export | ✓ | `Plane.to_xml` (Profile per Name + `<Profil>.dat` daneben, ohne Scharniere), `PlanePolar.to_xml`; vorhandene Writer. Die Option „Profile als Datei“ des Writers ist im Kern vertauscht (schreibt Verweise ohne Dateien) und wird nicht angeboten |
+| | Flugzeug-/Polar-XML Export | ✓ | `Plane.to_xml` (Profile per Name + `<Profil>.dat` daneben, ohne Scharniere), `PlanePolar.to_xml`; vorhandene Writer. Die `.dat`-Dateien schreibt die Bindung selbst: Verweise per Name lassen beim Wiedereinlesen die Profile (mit Scharnieren) in der Datenbank unverändert, Verweise auf Dateien würden sie ersetzen |
 | | STL-/CAD-Export | – | Darstellung/Fertigung, außerhalb von #5 |
 | Skripte (`script`) | XML-Skripte (`xflexecutor`) | – | bleibt in `flow5-app` (Entscheidung #1); Python ersetzt die Skripte |
 

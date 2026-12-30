@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <set>
 #include <cmath>
 #include <memory>
@@ -147,25 +146,19 @@ void ensure_safe_file_name(std::string const &foil)
         throw std::invalid_argument("foil name '" + foil + "' cannot be used as a file name for the XML export");
 }
 
-std::string without_carriage_returns(std::string text)
-{
-    std::erase(text, '\r');
-    return text;
-}
-
-/** The writer silently skips foil files it cannot open; compare each file with the foil instead. */
-void ensure_foil_files_written(std::filesystem::path const &directory, std::set<std::string> const &foils)
+/** Foils are referenced by name in the XML, so reading it back keeps the foils (and hinges) already in the
+ * database; the '<foil name>.dat' files next to it make the export usable on its own. */
+void write_foil_files(std::filesystem::path const &directory, std::set<std::string> const &foils)
 {
     for (std::string const &name : foils)
     {
-        std::string expected;
-        Objects2d::foil(name)->exportFoilToDat(expected);
+        std::string dat;
+        Objects2d::foil(name)->exportFoilToDat(dat);
         std::filesystem::path const file = directory / (name + ".dat");
-        if (!std::filesystem::is_regular_file(file))
-            throw std::runtime_error("writing the foil file " + file.string() + " failed");
-        std::ifstream in(file, std::ios::binary);
-        std::string const written{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-        if (without_carriage_returns(written) != without_carriage_returns(expected))
+        std::ofstream out(file);
+        out << dat;
+        out.close();
+        if (!out)
             throw std::runtime_error("writing the foil file " + file.string() + " failed");
     }
 }
@@ -176,9 +169,8 @@ void plane_to_xml(PlaneHandle const &handle, std::string const &path)
     std::set<std::string> const foils = plane_foil_names(plane);
     for (std::string const &foil : foils)
         ensure_safe_file_name(foil);
-    // false: foils by name, plus one <foil>.dat per foil next to the XML (XflXmlWriter::writeWing)
     write_xml_file<XmlPlaneWriter>(path, [&](XmlPlaneWriter &writer) { writer.writeXMLPlane(*plane, false); });
-    ensure_foil_files_written(std::filesystem::absolute(path).parent_path(), foils);
+    write_foil_files(std::filesystem::absolute(path).parent_path(), foils);
 }
 
 void plane_polar_to_xml(PlanePolarHandle const &handle, std::string const &path)
@@ -269,7 +261,7 @@ void bind_planes(nb::module_ &m)
                     "references must already exist.")
         .def("to_xml", &plane_to_xml, nb::arg("path"),
              "Write the plane with the existing XML writer (as the GUI's export). Foils are referenced by name; "
-             "the writer also saves each foil as '<foil name>.dat' next to the XML, replacing existing files "
+             "each foil is also saved as '<foil name>.dat' next to the XML, replacing existing files "
              "(foil names must be plain file names). Hinges are not part of either file, use save_project to "
              "keep them.")
         .def_prop_ro("name", [](PlaneHandle const &h) { return h.get()->name(); })

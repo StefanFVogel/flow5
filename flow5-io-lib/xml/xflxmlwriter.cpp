@@ -421,7 +421,7 @@ void XflXmlWriter::writeWing(WingXfl const &wing, Vector3d WingLE, double Rx, do
     }
     writeEndElement();
 
-    if(bWriteFoils) return;
+    if(!bWriteFoils) return;
 
     //make a list of unique foil names;
     QStringList foilnames;

@@ -114,7 +114,7 @@ Projektdateien und XML (#5, E7) gehen nur über die vorhandenen Reader und Write
 flow5.save_project("flying_wing.fl5")             # alles: Profile mit Scharnieren, Polaren, Flugzeuge, Klappen, Ergebnisse
 contents = flow5.load_project("flying_wing.fl5")  # ersetzt die Datenbank wie reset(); alte Handles werden ungültig
 contents.foils, contents.polars, contents.planes, contents.plane_polars
-plane.to_xml("plane.xml")                         # wie der XML-Export der GUI: Profile per Name + "<Profil>.dat" daneben
+plane.to_xml("plane.xml")                         # Profile per Name + "<Profil>.dat" daneben
 t1.to_xml("t1.xml")                               # Polar-Definition wie der XML-Export der GUI
 ```
 
