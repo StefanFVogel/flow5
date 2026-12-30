@@ -35,7 +35,7 @@ Grundsatz: **Alles, was der Kern kann, geht durch `_core`; alles, was der Kern n
 | Zeitantwort | `stability::forcedResponse`, `initialConditionResponse`, `modalResponse`, `modePosition` (#8) | – |
 | I/O | `io::importPlaneFromXML`, `importAnalysisFromXML`, XML-Writer (Plane, Polar); `io::saveProject`/`loadProject` (`.fl5`, enthält Scharniere) | Import Plane/Polar |
 
-Bekannte Kern-Grenzen, die die Python-API meldet statt umgeht (Kern unverändert): Viskoser Widerstand mit Klappen ist interpoliert immer und „on the fly“ bei T6/T7 nicht verlässlich, weil `PlaneTask` die gespeicherten Klappenwerte (T7: Verstärkungen, T6: null) statt der Ausschläge übergibt (#9). `create_polar` warnt in diesen Fällen.
+Bekannte Kern-Grenze, die die Python-API meldet statt umgeht: Interpolierter viskoser Widerstand ignoriert den Klappenwinkel (#9), `create_polar` warnt dann. „On the fly“ rechnet seit #9 auch bei T6/T7 mit den tatsächlichen Ausschlägen.
 
 ## Vorgeschlagene Oberfläche (Skizze)
 
