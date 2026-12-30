@@ -30,6 +30,7 @@ CROSS_TOLERANCE = 1e-9  # inviscid coefficients do not depend on the velocity
 CONSISTENCY_TOLERANCE = 1e-6
 TRIM_BALANCE_TOLERANCE = 5e-3
 VLM_LIFT_SLOPE_TOLERANCE = 0.05
+OTF_VISCOUS_TOLERANCE = 1e-3  # same deflection, alpha and speed; T7 trims in its own iteration
 
 
 def printed_tolerance(text: str) -> float:
@@ -194,7 +195,9 @@ def test_flap_keys_by_name_and_index(plane: flow5.Plane) -> None:
 
 def test_polar_validation(plane: flow5.Plane) -> None:
     with pytest.raises(ValueError, match="thin surfaces"):
-        flow5.create_polar(plane, flow5.FixedSpeedPolar(velocity=10.0, method=flow5.AnalysisMethod.VLM1, thin_surfaces=False), "a")
+        flow5.create_polar(
+            plane, flow5.FixedSpeedPolar(velocity=10.0, method=flow5.AnalysisMethod.VLM1, thin_surfaces=False), "a"
+        )
     with pytest.raises(ValueError, match="velocity"):
         flow5.create_polar(plane, flow5.FixedSpeedPolar(velocity=-1.0), "b")
     with pytest.raises(ValueError, match="reference_dimensions"):
@@ -224,10 +227,11 @@ def test_interpolated_viscous_drag_with_flaps_warns(plane: flow5.Plane) -> None:
     ],
     ids=["T6", "T7"],
 )
-def test_on_the_fly_viscous_drag_with_flaps_warns_for_t6_and_t7(
+def test_on_the_fly_viscous_drag_with_flaps_does_not_warn_for_t6_and_t7(
     plane: flow5.Plane, spec: flow5.ControlPolar | flow5.StabilityPolar
 ) -> None:
-    with pytest.warns(UserWarning, match="stored flap settings"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         flow5.create_polar(plane, spec, "viscous")
 
 
@@ -236,6 +240,36 @@ def test_on_the_fly_viscous_drag_with_fixed_flaps_does_not_warn(plane: flow5.Pla
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         flow5.create_polar(plane, spec, "viscous")
+
+
+def on_the_fly_t1(plane: flow5.Plane, velocity: float, alpha: float, delta: float) -> flow5.PlaneOpp:
+    """Single T1 point with symmetric elevons and on-the-fly viscous drag."""
+    spec = flow5.FixedSpeedPolar(velocity=velocity, flaps=symmetric(delta), viscous_drag=flow5.ViscousDrag.ON_THE_FLY)
+    return flow5.run(plane, flow5.create_polar(plane, spec, f"T1 OTF {delta:+g}"), [alpha]).points[0]
+
+
+def test_t6_on_the_fly_viscous_drag_uses_the_flap_angles_of_the_range(plane: flow5.Plane) -> None:
+    delta = -4.0
+    spec = flow5.ControlPolar(
+        velocity=(10.0, 10.0),
+        flaps={LEFT: (0.0, delta), RIGHT: (0.0, delta)},
+        viscous_drag=flow5.ViscousDrag.ON_THE_FLY,
+    )
+    t6 = flow5.run(plane, flow5.create_polar(plane, spec, "T6 OTF"), [1.0]).points[0]
+
+    t1 = on_the_fly_t1(plane, 10.0, 0.0, delta)
+    assert t6.cl == pytest.approx(t1.cl, abs=CONSISTENCY_TOLERANCE)
+    assert t6.cd_viscous == pytest.approx(t1.cd_viscous, rel=OTF_VISCOUS_TOLERANCE)
+
+
+def test_t7_on_the_fly_viscous_drag_uses_gain_times_control(plane: flow5.Plane) -> None:
+    control = -3.0
+    spec = flow5.StabilityPolar(flap_gains=PITCH, controls=[PITCH], viscous_drag=flow5.ViscousDrag.ON_THE_FLY)
+    t7 = flow5.run(plane, flow5.create_polar(plane, spec, "T7 OTF"), [control]).points[0]
+
+    t1 = on_the_fly_t1(plane, t7.velocity, t7.alpha, control)
+    assert t7.cl == pytest.approx(t1.cl, rel=OTF_VISCOUS_TOLERANCE)
+    assert t7.cd_viscous == pytest.approx(t1.cd_viscous, rel=OTF_VISCOUS_TOLERANCE)
 
 
 def test_control_polar_speed_and_mass_must_be_positive(plane: flow5.Plane) -> None:

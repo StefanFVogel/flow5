@@ -155,19 +155,9 @@ def _positive_range(value: Range, what: str) -> tuple[float, float]:
     return low, high
 
 
-def _warn_viscous_drag_with_flaps(drag: ViscousDrag, deflected: bool, polar_type: int) -> None:
-    if not deflected or drag == ViscousDrag.NONE:
-        return
-    if drag == ViscousDrag.INTERPOLATED:
-        message = "interpolated viscous drag ignores flap deflections (#9); use ViscousDrag.ON_THE_FLY"
-    elif polar_type in (ControlPolar.TYPE, StabilityPolar.TYPE):
-        message = (
-            f"on-the-fly viscous drag of type {polar_type} polars uses the stored flap settings, not the actual "
-            "deflections (#9); the viscous drag of deflected flaps is not reliable"
-        )
-    else:
-        return
-    warnings.warn(message, stacklevel=4)
+def _warn_viscous_drag_with_flaps(drag: ViscousDrag, deflected: bool) -> None:
+    if deflected and drag == ViscousDrag.INTERPOLATED:
+        warnings.warn("interpolated viscous drag ignores flap deflections (#9); use ViscousDrag.ON_THE_FLY", stacklevel=4)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -241,7 +231,7 @@ class _FixedFlapsPolar(PlanePolarSpec):
     def to_core(self, plane: Plane, flaps: FlapIndex) -> PolarInput:
         record = super().to_core(plane, flaps)
         record.flap_angles = flaps.per_wing(self.flaps)
-        _warn_viscous_drag_with_flaps(self.viscous_drag, any(self.flaps.values()), self.TYPE)
+        _warn_viscous_drag_with_flaps(self.viscous_drag, any(self.flaps.values()))
         return record
 
 
@@ -347,7 +337,7 @@ class ControlPolar(PlanePolarSpec):
         record.inertia_ranges = self._inertia_ranges(plane)
         record.angle_ranges = self._angle_ranges(plane, flaps)
         deflected = any(low or high for low, high in self.flaps.values())
-        _warn_viscous_drag_with_flaps(self.viscous_drag, deflected, self.TYPE)
+        _warn_viscous_drag_with_flaps(self.viscous_drag, deflected)
         return record
 
     def _inertia_ranges(self, plane: Plane) -> list[tuple[float, float]]:
@@ -394,7 +384,7 @@ class StabilityPolar(PlanePolarSpec):
         gains = self.flap_gains.gains if isinstance(self.flap_gains, Mix) else self.flap_gains
         record.flap_angles = flaps.per_wing(gains)
         record.avl_controls = [(mix.name, flaps.plane_wide(mix.gains)) for mix in self.controls]
-        _warn_viscous_drag_with_flaps(self.viscous_drag, any(gains.values()), self.TYPE)
+        _warn_viscous_drag_with_flaps(self.viscous_drag, any(gains.values()))
         return record
 
 
