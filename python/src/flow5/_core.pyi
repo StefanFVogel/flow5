@@ -17,6 +17,10 @@ class Foil:
         """Create a NACA 4- or 5-digit foil and store it in the database."""
 
     @staticmethod
+    def find(name: str) -> Foil:
+        """Handle to an existing foil of the database by name."""
+
+    @staticmethod
     def from_dat(path: str, name: str | None = None) -> Foil:
         """
         Load a foil from a Selig-format .dat file and store it in the database.
@@ -326,6 +330,11 @@ class Flap:
         """
 
     def __repr__(self) -> str: ...
+
+def plane_inputs(plane: Plane) -> tuple[list[WingInput], list[PointMassInput]]:
+    """
+    Wing and point mass records of a plane without fuselage, as passed to build_plane (case export).
+    """
 
 def build_plane(name: str, wings: Sequence[WingInput], point_masses: Sequence[PointMassInput], thick_surfaces: bool = False) -> Plane:
     """
@@ -769,6 +778,11 @@ class PlaneOpp:
         """Type 7 stability results, None for other types."""
 
     def __repr__(self) -> str: ...
+
+def plane_polar_input(polar: PlanePolar) -> PolarInput:
+    """
+    Definition of a plane polar as the record create_plane_polar takes (case export); T7 flap_angles are gains.
+    """
 
 def create_plane_polar(plane: Plane, name: str, spec: PolarInput) -> PlanePolar:
     """
