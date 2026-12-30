@@ -44,6 +44,15 @@ def test_results_dict_is_json_and_csv_matches(plane: flow5.Plane) -> None:
     assert [row["cl"] for row in data["rows"]] == [float(row["cl"]) for row in rows]
 
 
+def test_results_dict_carries_the_core_warnings_only_if_any() -> None:
+    issues = "Initializing task\n   Error generating the operating point... discarding\n\nDone plane task.\n"
+
+    assert "warnings" not in serialize.results_to_dict(flow5.PlaneResults((), "Done plane task.\n"))
+    assert serialize.results_to_dict(flow5.PlaneResults((), issues)).get("warnings") == [
+        "Error generating the operating point... discarding"
+    ]
+
+
 def test_stability_results_and_flight_state_are_json(plane: flow5.Plane) -> None:
     t7 = flow5.create_polar(plane, flow5.StabilityPolar(flap_gains=PITCH, controls=[PITCH, ROLL]), "T7")
     data = serialize.results_to_dict(flow5.run(plane, t7, [-3.0]))
