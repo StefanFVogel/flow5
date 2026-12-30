@@ -3,10 +3,15 @@
 import time
 from collections.abc import Callable, Sequence
 
+import anyio
+import anyio.from_thread
 import anyio.to_thread
 from mcp.server.mcpserver import Context
 
 TIMEOUT = "timeout"
+CANCELLED = "cancelled"
+
+StepCallback = Callable[[int, int], bool]
 
 
 class ChunkedRun:
@@ -41,6 +46,35 @@ class ChunkedRun:
         self._done += 1
         await self._context.report_progress(self._done, self._total, message)
         return result
+
+    async def steps[T](self, work: Callable[[StepCallback], T], message: str) -> T:
+        """Run a core loop that calls back after each of its steps (e.g. ``flow5.sweep_flaps(on_step=...)``).
+
+        The callback reports progress from the worker thread and returns False, which stops the loop,
+        once the time limit is reached or the client cancelled the call.
+        """
+        return await anyio.to_thread.run_sync(work, self._on_step(message))
+
+    def _on_step(self, message: str) -> StepCallback:
+        def on_step(done: int, total: int) -> bool:
+            self._done = done
+            if _cancelled():
+                self.stopped = CANCELLED
+                return False
+            anyio.from_thread.run(self._context.report_progress, done, total, message)
+            if time.monotonic() > self._deadline:
+                self.stopped = TIMEOUT
+            return self.stopped is None
+
+        return on_step
+
+
+def _cancelled() -> bool:
+    try:
+        anyio.from_thread.check_cancelled()
+    except anyio.get_cancelled_exc_class():
+        return True
+    return False
 
 
 def chunks[T](values: Sequence[T], count: int) -> list[list[T]]:

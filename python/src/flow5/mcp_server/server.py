@@ -13,13 +13,15 @@ from flow5.mcp_server.analysis_service import (
     AnalysisService,
     ResponseKind,
     ResponseRequest,
+    SweepRequest,
     TrimQuantity,
     TrimRequest,
 )
+from flow5.case import FoilCase, MixCase, PlaneCase, PolarCase
 from flow5.mcp_server.object_service import ObjectService
-from flow5.mcp_server.result_tables import MAX_SUMMARY_ROWS
 from flow5.mcp_server.session import Flow5Session
 from flow5.mcp_server.workspace import Workspace
+from flow5.serialize import DEFAULT_SUMMARY_ROWS
 
 SERVER_NAME = "flow5"
 DEFAULT_TIMEOUT_S = 300.0
@@ -31,6 +33,8 @@ EXPECTED_ERRORS = (ValueError, TypeError, KeyError, RuntimeError, OSError)
 
 INSTRUCTIONS = """\
 flow5 aerodynamic analysis (panel/VLM methods, XFoil) of foils and planes. SI units, angles in deg.
+Typical order: create_foil (hinge for flaps) -> build_plane -> create_polar or sweep_flaps / trim ->
+get_results / time_response.
 Objects live in one server-side session and are addressed by ID: planes by name, plane polars as
 "<plane>/<polar>", results as r1, r2, ... Answers are compact (rounded, at most 20 rows); use
 get_results for more rows or columns. Flaps are named "<wing>_flap_<n>", numbered from the left to the
@@ -65,6 +69,11 @@ class Flow5Tools:
     def register(self, server: MCPServer) -> None:
         """Add all tools to ``server``; their docstrings are the descriptions the client sees."""
         tools = (
+            self.create_foil,
+            self.build_plane,
+            self.create_polar,
+            self.set_flaps,
+            self.sweep_flaps,
             self.load_file,
             self.list_session,
             self.reset_session,
@@ -75,6 +84,93 @@ class Flow5Tools:
         )
         for tool in tools:
             server.add_tool(tool, structured_output=False)
+
+    async def create_foil(
+        self, foil: Annotated[FoilCase, Field(description="Foil: name and naca or dat (workspace file)")]
+    ) -> dict[str, object]:
+        """Create a foil from a NACA designation or a .dat file, optionally repanelled and with a flap hinge.
+
+        A trailing-edge hinge (te_flap_hinge.x_hinge as chord fraction, e.g. 0.75) makes the foil carry a
+        flap; in 3D a wing strip has a flap when the foils at both of its ends have one. Write 4-digit
+        NACA designations with a leading zero as strings ("0010").
+        """
+        async with self._session.lock:
+            with tool_errors():
+                return self._objects.create_foil(foil)
+
+    async def build_plane(
+        self, plane: Annotated[PlaneCase, Field(description="Plane: name and wings (or xml), point masses")]
+    ) -> dict[str, object]:
+        """Build a plane from wings with sections root (y = 0) to tip, or read it from a plane XML.
+
+        Sections reference foils by name; create them first. Returns span, area, MAC, mass, CoG and
+        the flap names to use in polars, sweeps and trims.
+        """
+        async with self._session.lock:
+            with tool_errors():
+                return self._objects.build_plane(plane)
+
+    async def create_polar(
+        self,
+        plane: Annotated[str, Field(description="Plane name")],
+        polar: Annotated[PolarCase, Field(description="Polar case; 'type' selects the kind (fixed_speed, ...)")],
+        mixes: Annotated[
+            list[MixCase] | None,
+            Field(description="Flap mixes, referenced by name in a stability polar or as sweep_flaps gains"),
+        ] = None,
+    ) -> dict[str, object]:
+        """Create a plane polar: fixed_speed (T1), fixed_lift, glide, fixed_alpha, sideslip, control (T6),
+        stability (T7), operating_points (T8) or xml (read from a workspace file).
+
+        Flap angles [deg] go in 'flaps' by flap name. Returns the polar ID for run_polar and core
+        warnings (e.g. viscous drag ignores flap angles).
+        """
+        async with self._session.lock:
+            with tool_errors():
+                return self._objects.create_polar(plane, polar, mixes or [])
+
+    async def set_flaps(
+        self,
+        polar: Annotated[str, Field(description='ID of a polar made with create_polar, "<plane>/<polar>"')],
+        flaps: Annotated[dict[str, float], Field(description="Flap angle [deg] per flap name (T7: gains)")],
+    ) -> dict[str, object]:
+        """Create a copy of a polar with other flap angles; the original keeps its results.
+
+        A polar is frozen after its first run, so changed flaps always give a new polar ID.
+        """
+        async with self._session.lock:
+            with tool_errors():
+                return self._objects.set_flaps(polar, flaps)
+
+    async def sweep_flaps(
+        self,
+        polar: Annotated[
+            str,
+            Field(description="Base polar ID from create_polar: fixed_speed, fixed_lift, glide, fixed_alpha, sideslip"),
+        ],
+        deflections: Annotated[list[float], Field(min_length=1, max_length=MAX_RUN_POINTS, description="[deg]")],
+        values: Annotated[
+            list[float],
+            Field(min_length=1, max_length=MAX_RUN_POINTS, description="Running variable per deflection (alpha [deg])"),
+        ],
+        gains: Annotated[
+            str | dict[str, float],
+            Field(description='Gain per flap name, e.g. both elevons {"<left>": 1, "<right>": 1}, or a mix name'),
+        ],
+        context: Context,
+        timeout_s: Seconds = DEFAULT_TIMEOUT_S,
+    ) -> dict[str, object]:
+        """Flap sweep: one polar per deflection, flap = base angle + gain x deflection, each run over values.
+
+        The base polar (create_polar) gives type, speed, method and the base flap angles; mixes named in
+        gains are those passed to create_polar. Returns CL, CD, Cm and hinge moments [N.m] per deflection
+        (compact) and a result ID. Progress is reported per deflection; the time limit and cancellation
+        stop between deflections.
+        """
+        request = SweepRequest(polar, deflections, values, gains, timeout_s)
+        async with self._session.lock:
+            with tool_errors():
+                return await self._analysis.sweep_flaps(context, request)
 
     async def load_file(
         self,
@@ -202,7 +298,7 @@ class Flow5Tools:
         result_id: Annotated[str, Field(description="Result ID, e.g. r1")],
         columns: Annotated[list[str] | None, Field(description="Columns to return; omit for all")] = None,
         first_row: Annotated[int, Field(ge=0)] = 0,
-        max_rows: Annotated[int, Field(ge=1, le=MAX_RESULT_ROWS)] = MAX_SUMMARY_ROWS,
+        max_rows: Annotated[int, Field(ge=1, le=MAX_RESULT_ROWS)] = DEFAULT_SUMMARY_ROWS,
     ) -> dict[str, object]:
         """Rows of a stored result with 6 significant digits."""
         with tool_errors():
