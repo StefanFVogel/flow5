@@ -46,7 +46,7 @@ TRIM_CONTROL_AT_15 = 0.4673  # measured with flow5.trim on bracket (-1, 1)
 TRIM_CONTROL_TOLERANCE = 1e-3
 PULSE = [[0.0, 0.0], [0.2, 1.0], [0.8, 1.0], [1.0, 0.0]]
 DURATION, DT = 2.0, 0.01
-ROUNDTRIP_TOLERANCE = 2e-5  # the .fl5 roundtrip shifts CL by up to 1.2e-5 (alpha = -2 deg, measured, #31)
+ROUNDTRIP_TOLERANCE = 2e-5  # a .fl5 reload shifts CL by up to 1.7e-5, Cm by 1.3e-5 (alpha -4..12, delta -10..10, #31)
 
 FOILS = [
     {"name": ROOT_FOIL, "naca": "0010", "panels": 200, "repanel": {"panels": 150, "bunching": FOIL_BUNCHING}},
