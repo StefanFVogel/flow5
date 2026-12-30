@@ -17,6 +17,9 @@ REFERENCE = Path(__file__).parent / "reference"
 PLANERUN4_FOILS = {"NACA 2413": 2413, "NACA 0009": 9}
 PLANERUN4_FOIL_POINTS = 200
 PLANERUN4_FOIL_PANELS = 149
+PLANERUN4_HINGE = (0.75, 0.5)
+PLANERUN4_FLAP_COUNTS = [6, 2, 1]
+PLANERUN4_FLAP_ANGLES = [[0.0, -5.0, 0.0, 0.0, 5.0, 0.0], [3.0, 3.0], [0.0]]
 FOIL_BUNCHING = 0.7
 PLANERUN4_FUSE_WINGS = [0, 2]  # main wing and fin, in file order
 PLANERUN4_FUSE_CURVATURE = 30
@@ -25,7 +28,7 @@ PLANERUN4_FUSE_MAX_SIZE = 0.1
 PLANERUN4_ALPHAS = [float(alpha) for alpha in range(-3, 14)]
 MAX_THREADS = 16
 SIGNIFICANT_DIGITS = 5  # the core exports plane polars with {:11.5g}
-NOISE_FLOOR = 1e-7  # side force and roll moments of the symmetric case are numerical zeros
+NOISE_FLOOR = 1e-7  # tolerance for values printed as 0
 
 FLYING_WING_FOIL_DIGITS = 10
 FLYING_WING_FOIL_POINTS = 200
@@ -66,11 +69,17 @@ def assert_matches_planerun4_reference(polar: flow5.PlanePolar) -> None:
         assert np.all(deviation <= tolerance), f"{column}: max deviation {deviation.max():.3g}"
 
 
-def make_planerun4_case() -> tuple[flow5.Plane, flow5.PlanePolar]:
-    """Foils, plane with conforming fuselage mesh and inviscid T1 polar as in PlaneRun4."""
+def make_planerun4_foils() -> None:
+    """The foils of PlaneRun4, with the trailing-edge hinges that its polar XML deflects."""
     for name, digits in PLANERUN4_FOILS.items():
         foil = flow5.Foil.naca(digits, panels=PLANERUN4_FOIL_POINTS, name=name)
         foil.repanel(PLANERUN4_FOIL_PANELS, FOIL_BUNCHING)
+        foil.set_te_flap(*PLANERUN4_HINGE)
+
+
+def make_planerun4_case() -> tuple[flow5.Plane, flow5.PlanePolar]:
+    """Foils, plane with conforming fuselage mesh and inviscid T1 polar as in PlaneRun4."""
+    make_planerun4_foils()
     plane = flow5.Plane.from_xml(str(PLANERUN4_XML / "plane.xml"))
     plane.mesh_fuse(PLANERUN4_FUSE_WINGS, PLANERUN4_FUSE_CURVATURE, PLANERUN4_FUSE_MIN_SIZE, PLANERUN4_FUSE_MAX_SIZE)
     polar = flow5.PlanePolar.from_xml(str(PLANERUN4_XML / "T1-20.0 m_s-TriUniform-ThinSurf.xml"), plane)
@@ -97,6 +106,13 @@ def test_planerun4_polar_matches_cpp_example() -> None:
 
     assert [opp.alpha for opp in opps] == PLANERUN4_ALPHAS
     assert_matches_planerun4_reference(polar)
+
+
+def test_planerun4_polar_deflects_the_flaps_of_its_xml() -> None:
+    plane, polar = make_planerun4_case()
+
+    assert plane.flap_counts == PLANERUN4_FLAP_COUNTS
+    assert [polar.flap_angles(wing) for wing in range(polar.flap_wing_count)] == PLANERUN4_FLAP_ANGLES
 
 
 def test_flying_wing_matches_cpp_reference_geometry() -> None:

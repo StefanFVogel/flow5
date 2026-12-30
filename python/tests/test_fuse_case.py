@@ -18,6 +18,7 @@ from test_plane_run import (
     PLANERUN4_FUSE_MAX_SIZE,
     PLANERUN4_FUSE_MIN_SIZE,
     PLANERUN4_FUSE_WINGS,
+    PLANERUN4_HINGE,
     assert_matches_planerun4_reference,
     make_planerun4_case,
 )
@@ -34,6 +35,7 @@ PLANERUN4_FOIL_CASES = tuple(
         naca=f"{digits:04d}",
         panels=PLANERUN4_FOIL_POINTS,
         repanel=fcase.Repanel(panels=PLANERUN4_FOIL_PANELS, bunching=FOIL_BUNCHING),
+        te_flap_hinge=fcase.Hinge(x_hinge=PLANERUN4_HINGE[0], y_hinge=PLANERUN4_HINGE[1]),
     )
     for name, digits in PLANERUN4_FOILS.items()
 )

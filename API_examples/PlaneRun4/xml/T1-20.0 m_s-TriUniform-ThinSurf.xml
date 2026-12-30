@@ -56,13 +56,24 @@
             <Reference_Chord_Length>    0.24912</Reference_Chord_Length>
             <Include_Other_Wing_Area>false</Include_Other_Wing_Area>
         </Reference_Dimensions>
-        <Flaps>
-            <main_wing_flap_1>-5</main_wing_flap_1>
-            <main_wing_flap_2>5</main_wing_flap_2>
-            <Elevator_flap_1>3</Elevator_flap_1>
-            <Elevator_flap_2>3</Elevator_flap_2>
-            <Fin_flap_1>0</Fin_flap_1>
-        </Flaps>
+        <!--Flap angles in degrees, + = trailing edge down; per wing in plane order, flaps from the left to the right tip-->
+        <Flap_settings>
+            <Wing_1>
+                <flap_1>0.000</flap_1>
+                <flap_2>-5.000</flap_2>
+                <flap_3>0.000</flap_3>
+                <flap_4>0.000</flap_4>
+                <flap_5>5.000</flap_5>
+                <flap_6>0.000</flap_6>
+            </Wing_1>
+            <Wing_2>
+                <flap_1>3.000</flap_1>
+                <flap_2>3.000</flap_2>
+            </Wing_2>
+            <Wing_3>
+                <flap_1>0.000</flap_1>
+            </Wing_3>
+        </Flap_settings>
         <Fluid>
             <Viscosity>    1.5e-05</Viscosity>
             <Density>      1.225</Density>

@@ -140,6 +140,12 @@ int main()
         double amp = 0.7; // 0.0: no bunching, 1.0: max. bunching
         pFoilN0009->rePanel(npanels, amp);
         pFoilN2413->rePanel(npanels, amp);
+
+        // trailing edge flaps hinged at 75% chord and mid-thickness;
+        // a wing panel has a flap if the foils at both ends have one;
+        // the flap angles are defined in the polar
+        pFoilN0009->setTEFlapData(true, 0.75, 0.5, 0.0);
+        pFoilN2413->setTEFlapData(true, 0.75, 0.5, 0.0);
         std::cout << "Done airfoils"<<std::endl << std::endl;
     }
 
@@ -176,6 +182,8 @@ int main()
             bool bMakeTriMesh = true;
             pPlaneXfl->makePlane(bThickSurfaces, bIgnoreFusePanels, bMakeTriMesh);
         }
+        for(int iw=0; iw<pPlaneXfl->nWings(); iw++)
+            std::cout << "    " << pPlaneXfl->wingAt(iw)->name() << ": " << pPlaneXfl->wingAt(iw)->nFlaps() << " flap(s)" << std::endl;
 
         std::cout << "    Making a conforming mesh for the fuselage...\n";
         {
