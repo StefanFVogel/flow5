@@ -62,5 +62,6 @@ struct AnalysisGuard
 };
 
 void bind_planes(nb::module_ &m);
+void bind_geometry(nb::module_ &m);
 
 } // namespace flow5py

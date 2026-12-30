@@ -29,6 +29,7 @@
 #include <planexfl.h>
 #include <wingxfl.h>
 
+#include "plane_handles.h"
 #include "session.h"
 
 namespace flow5py
@@ -45,58 +46,11 @@ constexpr double MIN_FUSE_MESH_SIZE = 1.0e-3; // m; finer fuselage meshes make t
 // replaces (deletes) stored points closer than 0.0005 deg, which would leave this run's list dangling
 constexpr double OPP_ALPHA_MERGE_TOLERANCE = 1.0e-3; // deg
 
-struct PlaneHandle
-{
-    std::string name;
-    bool thick_surfaces; // mesh type built by makePlane(); the polar must match
-    std::uint64_t session;
-
-    PlaneXfl *get() const
-    {
-        ensure_idle();
-        auto *plane = session == g_session ? dynamic_cast<PlaneXfl *>(Objects3d::plane(name)) : nullptr;
-        if (!plane)
-            throw std::runtime_error("plane '" + name + "' no longer exists (deleted or session reset)");
-        return plane;
-    }
-};
-
-struct PlanePolarHandle
-{
-    std::string plane_name;
-    std::string name;
-    std::uint64_t session;
-
-    PlanePolar *get() const
-    {
-        ensure_idle();
-        Plane const *plane = session == g_session ? Objects3d::plane(plane_name) : nullptr;
-        PlanePolar *polar = plane ? Objects3d::wPolar(plane, name) : nullptr;
-        if (!polar)
-            throw std::runtime_error("plane polar '" + name + "' of plane '" + plane_name +
-                                     "' no longer exists (deleted or session reset)");
-        return polar;
-    }
-};
-
 struct PlaneOppResult
 {
     double alpha, ctrl, velocity, cl, cd, cm;
     std::vector<std::vector<double>> flap_moments; // [wing][flap], N.m about the hinge axis
 };
-
-void ensure_foils_exist(PlaneXfl const *plane)
-{
-    for (int iw = 0; iw < plane->nWings(); ++iw)
-    {
-        WingXfl const *wing = plane->wingAt(iw);
-        for (int is = 0; is < wing->nSections(); ++is)
-            for (std::string const &foil : {wing->leftFoilName(is), wing->rightFoilName(is)})
-                if (!Objects2d::foilExists(foil))
-                    throw std::invalid_argument("wing '" + wing->name() + "' uses foil '" + foil +
-                                                "', which is not in the database; create it first");
-    }
-}
 
 PlaneHandle load_plane(std::string const &path, std::optional<std::string> const &name, bool thick_surfaces)
 {
@@ -110,12 +64,11 @@ PlaneHandle load_plane(std::string const &path, std::optional<std::string> const
     if (plane_name.empty() || Objects3d::plane(plane_name))
         throw std::invalid_argument(plane_name.empty() ? "plane name must not be empty"
                                                        : "a plane named '" + plane_name + "' already exists");
+    plane->setName(plane_name);
+    ensure_unique_wing_names(plane.get());
     ensure_foils_exist(plane.get());
 
-    plane->setName(plane_name);
-    plane->makePlane(thick_surfaces, false, true); // triangular mesh, default (non-conforming) fuselage mesh
-    Objects3d::insertPlane(plane.release());
-    return {plane_name, thick_surfaces, g_session};
+    return store_plane(plane.release(), thick_surfaces);
 }
 
 // started on first use; the OpenBLAS build has no MKL threading conflict (see PlaneRun4)
@@ -340,6 +293,8 @@ void bind_planes(nb::module_ &m)
                      })
         .def_prop_ro("flap_counts", [](PlaneHandle const &h) { return flap_counts(h.get()); },
                      "Number of trailing-edge flaps per wing.")
+        .def_prop_ro("flaps", &plane_flaps, "Trailing-edge flaps in the core's order (per wing, left to right tip).")
+        .def_prop_ro("wing_names", &plane_wing_names, "Wing names in build or file order.")
         .def("mesh_fuse", &mesh_fuse, nb::arg("wings"), nb::arg("n_curvature"), nb::arg("min_size"),
              nb::arg("max_size"),
              "Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order); "
