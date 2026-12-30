@@ -14,7 +14,9 @@ data = polar.data()          # dict: alpha, cl, cd, cdp, cm, xtr_top, ... als nu
 
 # Flugzeug (Port von API_examples/PlaneRun4): Profile zuerst, das XML referenziert sie per Name
 for name, digits in {"NACA 2413": 2413, "NACA 0009": 9}.items():
-    flow5.Foil.naca(digits, panels=200, name=name).repanel(149, 0.7)
+    foil = flow5.Foil.naca(digits, panels=200, name=name)
+    foil.repanel(149, 0.7)
+    foil.set_te_flap(0.75, 0.5)                    # Klappen: Winkel stehen in der Polar-XML (<Flap_settings>)
 plane = flow5.Plane.from_xml("API_examples/PlaneRun4/xml/plane.xml")
 plane.mesh_fuse([0, 2], n_curvature=30, min_size=0.03, max_size=0.1)
 wpolar = flow5.PlanePolar.from_xml("API_examples/PlaneRun4/xml/T1-20.0 m_s-TriUniform-ThinSurf.xml", plane)
@@ -192,7 +194,6 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 - T6 dreht das Mesh um α, der Nachlauf bleibt in x-Richtung (`PlaneTask::T6Loop`). Bei α ≠ 0 weicht T6 daher etwas von T1 ab (Referenzfall: 0,3 % in CL bei α = 6°); bei α = 0 sind beide gleich.
 - Interpolierter viskoser Widerstand ignoriert Klappenausschläge (#9); `create_polar` warnt dann. Bei T6 und T7 übergibt der Kern auch dem „on the fly“ berechneten viskosen Widerstand die gespeicherten Klappenwerte (bei T7 die Verstärkungen, bei T6 null) statt der tatsächlichen Ausschläge (`PlaneTask`, #9); `create_polar` warnt auch dann. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
 - Die Referenzmaße der Polare kommen unverändert aus dem XML (wie in `PlaneRun4`), sie werden nicht aus dem Flugzeug neu berechnet.
-- `PlaneRun4`s Polar-XML enthält Klappenwinkel im Format `<Flaps>`, das der Reader nicht kennt; der Lauf ist daher ohne Klappen (#9).
 
 ## Tests
 

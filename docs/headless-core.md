@@ -33,7 +33,7 @@ tools/headless/run.sh tools/headless/run_examples.sh   # alle Beispiele headless
 | PlaneRun1 | 0 | 12,1 | xfl-Flugzeug ohne Rumpf, **TE-Klappen**, Typ-2-Polar, viskos |
 | PlaneRun2 | 0 | 12,2 | NURBS-Rumpf, konformes Mesh, Typ-2-Polar |
 | PlaneRun3 | 0 | 3,1 | STL-Flugzeug, Typ-1-Polar |
-| PlaneRun4 | 0 | 4,0 | Flugzeug + Polar aus XML (mit `<Flaps>`), Typ-1-Polar |
+| PlaneRun4 | 0 | 4,0 | Flugzeug + Polar aus XML (mit `<Flap_settings>`), Typ-1-Polar |
 | PlaneRun5 | 0 | 0,3 | STL-Rumpf importieren (nur Aufbau, keine Analyse – so im Beispiel) |
 | PlaneRun6 | 0 | 4,1 | STEP-Rumpf (OCC); Warnung „no SHELL“ wird per Stitching geheilt → gültiges Solid |
 
