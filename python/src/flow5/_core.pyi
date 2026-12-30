@@ -23,7 +23,7 @@ class Foil:
     @staticmethod
     def from_dat(path: str, name: str | None = None) -> Foil:
         """
-        Load a foil from a Selig-format .dat file and store it in the database.
+        Load a foil from a .dat file (Selig or Lednicer format, either orientation) and store it in the database.
         """
 
     @property

@@ -379,7 +379,8 @@ NB_MODULE(_core, m)
                     "Create a NACA 4- or 5-digit foil and store it in the database.")
         .def_static("find", &find_foil, nb::arg("name"), "Handle to an existing foil of the database by name.")
         .def_static("from_dat", &load_dat, nb::arg("path"), nb::arg("name") = nb::none(),
-                    "Load a foil from a Selig-format .dat file and store it in the database.")
+                    "Load a foil from a .dat file (Selig or Lednicer format, either orientation) and store it in the "
+                    "database.")
         .def_prop_ro("name", [](FoilHandle const &h) { return h.get()->name(); })
         .def_prop_ro("coordinates", &foil_coordinates, nb::rv_policy::move, "Panel node coordinates as an (n, 2) array of x/c, y/c.")
         .def_prop_ro("max_thickness", [](FoilHandle const &h) { return h.get()->maxThickness(); })

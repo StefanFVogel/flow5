@@ -138,6 +138,44 @@ def test_dat_file_round_trip(tmp_path: Path) -> None:
     np.testing.assert_allclose(loaded.coordinates, source.coordinates, atol=1e-6)
 
 
+def coordinate_lines(points: np.ndarray) -> list[str]:
+    """One 'x y' line per point, as in a .dat file."""
+    return [f"{x:.8f} {y:.8f}" for x, y in points]
+
+
+def test_clockwise_dat_file_is_reversed(tmp_path: Path) -> None:
+    source = flow5.Foil.naca(XFOILRUN_NACA_DIGITS, panels=XFOILRUN_PANELS)
+    dat_file = tmp_path / "clockwise.dat"
+    dat_file.write_text("\n".join(["clockwise", *coordinate_lines(source.coordinates[::-1])]) + "\n")
+
+    loaded = flow5.Foil.from_dat(str(dat_file))
+
+    np.testing.assert_allclose(loaded.coordinates, source.coordinates, atol=1e-6)
+
+
+def test_lednicer_dat_file_is_read_as_one_contour(tmp_path: Path) -> None:
+    source = flow5.Foil.naca(XFOILRUN_NACA_DIGITS, panels=XFOILRUN_PANELS)
+    leading_edge = int(np.argmin(source.coordinates[:, 0]))
+    upper = source.coordinates[: leading_edge + 1][::-1]
+    lower = source.coordinates[leading_edge:]
+    lines = ["lednicer", f"{len(upper)}. {len(lower)}.", "", *coordinate_lines(upper), "", *coordinate_lines(lower)]
+    dat_file = tmp_path / "lednicer.dat"
+    dat_file.write_text("\n".join(lines) + "\n")
+
+    loaded = flow5.Foil.from_dat(str(dat_file))
+
+    assert loaded.name == "lednicer"
+    np.testing.assert_allclose(loaded.coordinates, source.coordinates, atol=1e-6)
+
+
+def test_lednicer_dat_file_with_wrong_point_counts_is_rejected(tmp_path: Path) -> None:
+    dat_file = tmp_path / "lednicer.dat"
+    dat_file.write_text("lednicer\n3. 3.\n0 0\n0.5 0.05\n1 0\n0 0\n0.5 -0.05\n")
+
+    with pytest.raises(ValueError, match="cannot read"):
+        flow5.Foil.from_dat(str(dat_file))
+
+
 def test_dat_file_beyond_xfoil_node_limit_is_rejected(tmp_path: Path) -> None:
     x = np.linspace(1.0, 0.0, XFOIL_MAX_NODES)
     lines = ["too fine"] + [f"{xi:.6f} 0.05" for xi in x] + [f"{xi:.6f} -0.05" for xi in x[::-1]]

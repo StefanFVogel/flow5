@@ -22,6 +22,8 @@
 
 *****************************************************************************/
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <string>
 
@@ -46,6 +48,7 @@ bool foil::readFoilFile(const std::string &filename, Foil *pFoil, int &iLineErro
 
 
     int iLine(0);
+    int iFirstPointLine(0);
 
     if(!file.is_open())
     {
@@ -70,6 +73,7 @@ bool foil::readFoilFile(const std::string &filename, Foil *pFoil, int &iLineErro
             //there isn't a name on the first line, use the file's name
             FoilName = filename;
             // store initial coordinates
+            iFirstPointLine = iLine;
             basenodes.push_back({val[0], val[1]});
         }
         else FoilName = line;
@@ -86,6 +90,7 @@ bool foil::readFoilFile(const std::string &filename, Foil *pFoil, int &iLineErro
 
         if(xfl::readValues(line, val, 2)==2)
         {
+            if(basenodes.empty()) iFirstPointLine = iLine;
             basenodes.push_back({val[0], val[1]});
         }
         else
@@ -97,31 +102,42 @@ bool foil::readFoilFile(const std::string &filename, Foil *pFoil, int &iLineErro
         }
     }
 
+    // Lednicer format: the first pair holds the point counts of the upper and lower surfaces,
+    // both listed from the leading edge to the trailing edge
+    double nUpper = basenodes.size()>0 ? basenodes.front().x : 0.0;
+    double nLower = basenodes.size()>0 ? basenodes.front().y : 0.0;
+    if(nUpper>1.0 && nLower>1.0 && nUpper==std::floor(nUpper) && nLower==std::floor(nLower))
+    {
+        basenodes.erase(basenodes.begin());
+        if(nUpper+nLower!=double(basenodes.size()))
+        {
+            iLineError = iFirstPointLine;
+            return false;
+        }
+
+        int iLE = int(nUpper)-1;
+        std::reverse(basenodes.begin(), basenodes.begin()+iLE+1);
+        if(basenodes.at(iLE).x==basenodes.at(iLE+1).x && basenodes.at(iLE).y==basenodes.at(iLE+1).y)
+            basenodes.erase(basenodes.begin()+iLE+1);
+    }
+
     pFoil->setName(FoilName);
 
     // Check if the foil was written clockwise or counter-clockwise
+    int nNodes = int(basenodes.size());
     int ip = 0;
     double area = 0.0;
-    for (int i=0; i<pFoil->nBaseNodes(); i++)
+    for (int i=0; i<nNodes; i++)
     {
-        if(i==pFoil->nBaseNodes()-1) ip = 0;
-        else                         ip = i+1;
-        area +=  0.5*(pFoil->yb(i)+pFoil->yb(ip))*(pFoil->xb(i)-pFoil->xb(ip));
+        if(i==nNodes-1) ip = 0;
+        else            ip = i+1;
+        area +=  0.5*(basenodes.at(i).y+basenodes.at(ip).y)*(basenodes.at(i).x-basenodes.at(ip).x);
     }
 
     if(area < 0.0)
     {
         //reverse the points order
-        double xtmp(0), ytmp(0);
-        for (int i=0; i<pFoil->nBaseNodes()/2; i++)
-        {
-            xtmp         = pFoil->xb(i);
-            ytmp         = pFoil->yb(i);
-            basenodes[i].x = pFoil->xb(pFoil->nBaseNodes()-i-1);
-            basenodes[i].y = pFoil->yb(pFoil->nBaseNodes()-i-1);
-            basenodes[pFoil->nBaseNodes()-i-1].x = xtmp;
-            basenodes[pFoil->nBaseNodes()-i-1].y = ytmp;
-        }
+        std::reverse(basenodes.begin(), basenodes.end());
     }
 
     pFoil->setBaseNodes(basenodes);
