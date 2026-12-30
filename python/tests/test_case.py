@@ -1,4 +1,4 @@
-"""Case descriptions: FlyingWingFlaps from YAML/JSON, field paths in errors, builds and trim against C++."""
+"""Case descriptions: FlyingWingFlaps from YAML/JSON, field paths in errors, flap sweep and trim against C++."""
 
 import dataclasses
 import json
@@ -8,10 +8,18 @@ import pydantic
 import pytest
 from test_plane_run import (
     DATA,
+    ELEVON_ANGLES,
+    FLYING_WING_ALPHAS,
+    FLYING_WING_REFERENCE_DECIMALS,
+    MAX_THREADS,
+    REFERENCE,
+    ROUNDING_EPSILON,
+    read_csv,
 )
 
 import flow5
 from flow5 import case as fcase
+from flow5.serialize import sweep_table
 
 CASE_FILE = DATA / "flying_wing_case.yaml"
 LEFT, RIGHT = "Main wing_flap_1", "Main wing_flap_2"
@@ -34,6 +42,52 @@ def test_case_builds_flying_wing_like_python_api() -> None:
     assert objects.plane.projected_area == pytest.approx(0.45)
     assert objects.plane.total_mass == pytest.approx(0.85)
     assert [objects.polars[name].type for name in ("T1", "T7")] == [1, 7]
+
+
+def test_flap_sweep_from_case_reproduces_cpp() -> None:
+    case = fcase.load_case(CASE_FILE)
+    objects = fcase.build_case(dataclasses.replace(case, polars=()))
+    assert objects.plane is not None
+    spec = fcase.sweep_spec(fcase.find_polar(case, "T1"), case.mixes)
+    mix = next(mix for mix in case.mixes if mix.name == "pitch")
+    sweep = flow5.sweep_flaps(
+        objects.plane, spec, ELEVON_ANGLES, FLYING_WING_ALPHAS, mix.gains, max_threads=MAX_THREADS
+    )
+    table = sweep_table(sweep, [flap.name for flap in objects.plane.flaps])
+    reference = read_csv(REFERENCE / "flying_wing_elevons_t1.csv")
+    tolerance = 0.5 * 10.0**-FLYING_WING_REFERENCE_DECIMALS + ROUNDING_EPSILON
+
+    assert sweep.deflections == tuple(ELEVON_ANGLES) and sweep.missing == 0 and not sweep.cancelled
+    assert len(table["cl"]) == len(reference)
+    for i, row in enumerate(reference):
+        assert_row_matches(table, i, row, tolerance)
+
+
+def assert_row_matches(table: dict[str, list[float | None]], i: int, row: dict[str, str], tolerance: float) -> None:
+    assert (table["deflection"][i], table["alpha"][i]) == (float(row["delta"]), float(row["alpha"]))
+    for column, expected in (("cl", "CL"), ("cm", "Cm"), (f"hinge_moment_{LEFT}", "HM_left")):
+        assert table[column][i] == pytest.approx(float(row[expected]), abs=tolerance), (column, row)
+    assert table[f"hinge_moment_{RIGHT}"][i] == pytest.approx(table[f"hinge_moment_{LEFT}"][i])
+
+
+def test_sweep_stops_when_progress_callback_returns_false() -> None:
+    case = fcase.load_case(CASE_FILE)
+    plane = fcase.build_case(dataclasses.replace(case, polars=())).plane
+    assert plane is not None
+    calls: list[tuple[int, int]] = []
+
+    def progress(done: int, total: int) -> bool:
+        calls.append((done, total))
+        return done < 2
+
+    spec = flow5.FixedSpeedPolar(velocity=15.0)
+    sweep = flow5.sweep_flaps(plane, spec, [-4.0, 0.0, 4.0], [2.0], {LEFT: 1.0, RIGHT: 1.0}, on_step=progress)
+
+    assert calls == [(1, 3), (2, 3)]
+    assert sweep.deflections == (-4.0, 0.0) and sweep.skipped == (4.0,) and sweep.cancelled
+
+    last = flow5.sweep_flaps(plane, spec, [6.0], [2.0], {LEFT: 1.0}, name_prefix="last", on_step=lambda d, t: False)
+    assert last.deflections == (6.0,) and not last.cancelled
 
 
 def test_stability_polar_from_case_trims_like_cpp() -> None:
@@ -195,3 +249,15 @@ def test_case_classes_give_a_pydantic_schema_and_validate_like_the_reader() -> N
     with pytest.raises(fcase.CaseError):
         fcase.case_from_dict(data)
 
+
+def test_failed_later_deflections_are_collected() -> None:
+    case = fcase.load_case(CASE_FILE)
+    plane = fcase.build_case(dataclasses.replace(case, polars=())).plane
+    assert plane is not None
+    flow5.create_polar(plane, flow5.FixedSpeedPolar(velocity=15.0), "flap sweep +4")
+    sweep = flow5.sweep_flaps(plane, flow5.FixedSpeedPolar(velocity=15.0), [0.0, 4.0], [2.0], {LEFT: 1.0, RIGHT: 1.0})
+
+    assert sweep.deflections == (0.0,)
+    assert [(failure.deflection, "already has a polar" in failure.error) for failure in sweep.failed] == [(4.0, True)]
+    with pytest.raises(ValueError, match="already has a polar"):
+        flow5.sweep_flaps(plane, flow5.FixedSpeedPolar(velocity=15.0), [4.0], [2.0], {LEFT: 1.0})

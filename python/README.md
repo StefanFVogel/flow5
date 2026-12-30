@@ -110,6 +110,21 @@ case.save_case(c, "kopie.json")                     # Vorgabewerte werden weggel
 
 Die Case-Klassen sind eingefrorene stdlib-Dataclasses; `pydantic.TypeAdapter(case.Case)` erzeugt daraus ein JSON-Schema (unbekannte Felder verboten, `type` Pflicht) und validiert gültige Fälle wie `case.case_from_dict`. `case_from_dict` ist strenger (keine Zahlen als Strings) und meldet jeden Fehler mit Feldpfad, z. B. `plane.wings[0].sections[2].foil: unknown foil 'X', known: …`. `load_case` macht relative `dat`/`xml`-Pfade absolut (bezogen auf den Ordner der Fall-Datei), gespeicherte Fälle bleiben so von jedem Ort aus ladbar. YAML 1.1: NACA-Bezeichnungen mit führender Null als String schreiben (`naca: "0012"`, sonst oktal), Exponenten mit Punkt und Vorzeichen (`1.5e-5`, nicht `1e-5`).
 
+Klappen-Sweep und Ergebnis-Export (#6, ebenfalls Basis für #7):
+
+```python
+from flow5 import serialize
+spec = case.sweep_spec(case.find_polar(c, "T1"), c.mixes)   # Typ 1–5 mit festen Klappen
+sweep = flow5.sweep_flaps(objects.plane, spec, [-10, -5, 0, 5, 10], [4.0], {"Main wing_flap_1": 1, "Main wing_flap_2": 1},
+                          on_step=lambda done, total: True)   # False bricht ab; gerechnete Winkel bleiben erhalten
+names = [f.name for f in objects.plane.flaps]
+serialize.sweep_to_dict(sweep, names)               # JSON-fähig (NaN -> None), Scharniermomente je Klappe
+serialize.table_to_csv(serialize.sweep_table(sweep, names))
+serialize.summarize(serialize.sweep_table(sweep, names), ["deflection", "cl", "cm"], max_rows=10)
+```
+
+Der Sweep rechnet je Ausschlag eine eigene Polare (Name `"<Präfix> <Winkel>"`); jede Klappe steht auf ihrem Polar-Wert + Verstärkung × Winkel. Fehler eines späteren Ausschlags landen in `FlapSweep.failed`, ein Fehler beim ersten Ausschlag (z. B. unbekannte Klappe, Polarname vergeben) wird geworfen; für einen zweiten Sweep auf demselben Flugzeug ein anderes `name_prefix` wählen. `serialize` arbeitet auf Kopien (Tabellen und Dicts): `results_to_dict`/`results_to_csv` für `flow5.run`, `flight_state_to_dict` (Eigenwerte als `[re, im]`), `time_response_to_dict`, `summarize` für eine kompakte Tabelle (gleichmäßig ausgedünnte Zeilen, gerundet, Wertebereiche).
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.

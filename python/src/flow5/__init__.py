@@ -40,6 +40,7 @@ from flow5.analysis import (
     run,
     run_points,
 )
+from flow5.flap_sweep import FlapSweep, FlapSweepFailure, FlapSweepStep, sweep_flaps
 from flow5.flight_state import (
     Alpha,
     FlightState,
@@ -60,6 +61,9 @@ __all__ = [
     "FixedLiftPolar",
     "FixedSpeedPolar",
     "Flap",
+    "FlapSweep",
+    "FlapSweepFailure",
+    "FlapSweepStep",
     "FlightState",
     "Foil",
     "GlidePolar",
@@ -98,6 +102,7 @@ __all__ = [
     "run_points",
     "run_xfoil",
     "save_project",
+    "sweep_flaps",
     "trim",
     "trimmed_state",
 ]

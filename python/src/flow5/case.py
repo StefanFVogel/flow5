@@ -39,6 +39,7 @@ from flow5.analysis import (
     ViscousDrag,
     create_polar,
 )
+from flow5.flap_sweep import SweepPolar
 from flow5.geometry import (
     DEFAULT_X_PANELS,
     DEFAULT_Y_PANELS,
@@ -654,6 +655,18 @@ def polar_spec(case: PolarCase, mixes: Sequence[MixCase] = (), path: str = "pola
         values |= _stability_mixes(case, {mix.name: mix for mix in mixes}, path)
     with _at(path):
         return _construct(case.SPEC, values)
+
+
+def sweep_spec(case: PolarCase, mixes: Sequence[MixCase] = (), path: str = "polar") -> SweepPolar:
+    """Polar description of a case that ``sweep_flaps`` can run (types 1 to 5 with fixed flaps).
+
+    Raises:
+        CaseError: If the polar type cannot be swept or the case is invalid.
+    """
+    spec = polar_spec(case, mixes, path)
+    if not isinstance(spec, FixedSpeedPolar | FixedLiftPolar | FixedAlphaPolar | SideslipPolar):
+        raise CaseError(f"{path}.type", "a flap sweep needs a fixed_speed, fixed_lift, glide, fixed_alpha or sideslip polar")
+    return spec
 
 
 def _stability_mixes(case: StabilityPolarCase, mixes: Mapping[str, MixCase], path: str) -> dict[str, object]:
