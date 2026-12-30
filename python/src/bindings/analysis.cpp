@@ -10,6 +10,7 @@
 #include <complex>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -533,7 +534,31 @@ PlanePolar *runnable_polar(PlaneHandle const &plane_handle, PlanePolarHandle con
     return polar;
 }
 
-std::vector<OppResult> execute(PlaneXfl *plane, PlanePolar *polar, PlaneTask &task, int max_threads)
+/** Keeps the run log that the core only queues for the GUI or prints to stdout (issue #24). */
+class LoggedPlaneTask : public PlaneTask
+{
+    public:
+        void traceStdLog(std::string const &str) override
+        {
+            std::lock_guard<std::mutex> lock(m_logMutex);
+            m_log += str;
+        }
+
+        std::string log() const
+        {
+            std::lock_guard<std::mutex> lock(m_logMutex);
+            return m_log;
+        }
+
+    private:
+        mutable std::mutex m_logMutex;
+        std::string m_log;
+};
+
+// operating points and the core's log of the run
+using PlaneRun = std::tuple<std::vector<OppResult>, std::string>;
+
+PlaneRun execute(PlaneXfl *plane, PlanePolar *polar, LoggedPlaneTask &task, int max_threads)
 {
     task.outputToStdIO(false);
     task.setKeepOpps(true); // hinge moments, span results and derivatives are only in the operating points
@@ -550,11 +575,11 @@ std::vector<OppResult> execute(PlaneXfl *plane, PlanePolar *polar, PlaneTask &ta
         results.push_back(opp_result(*opp));
     for (PlaneOpp *opp : task.planeOppList()) // copied out: free the per-panel data now, not at reset()
         Objects3d::deletePlaneOpp(opp);
-    return results;
+    return {results, task.log()};
 }
 
-std::vector<OppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
-                                 std::vector<double> const &values, int max_threads)
+PlaneRun run_plane_logged(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                          std::vector<double> const &values, int max_threads)
 {
     PlaneXfl *plane = plane_handle.get();
     PlanePolar *polar = runnable_polar(plane_handle, polar_handle, max_threads);
@@ -562,7 +587,7 @@ std::vector<OppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHand
         throw std::invalid_argument("type 8 polars take (alpha, beta, velocity) points: use run_plane_points");
     validate_values(polar, values);
 
-    auto task = std::make_unique<PlaneTask>();
+    auto task = std::make_unique<LoggedPlaneTask>();
     if (polar->isType6())
         task->setCtrlOppList(values);
     else if (polar->isType7())
@@ -572,16 +597,28 @@ std::vector<OppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHand
     return execute(plane, polar, *task, max_threads);
 }
 
-std::vector<OppResult> run_plane_points(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
-                                        std::vector<Point3> const &points, int max_threads)
+PlaneRun run_plane_points_logged(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                                 std::vector<Point3> const &points, int max_threads)
 {
     PlaneXfl *plane = plane_handle.get();
     PlanePolar *polar = runnable_polar(plane_handle, polar_handle, max_threads);
     if (!polar->isType8())
         throw std::invalid_argument("run_plane_points needs a type 8 polar");
-    auto task = std::make_unique<PlaneTask>();
+    auto task = std::make_unique<LoggedPlaneTask>();
     task->setT8OppList(t8_points(points));
     return execute(plane, polar, *task, max_threads);
+}
+
+std::vector<OppResult> run_plane(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                                 std::vector<double> const &values, int max_threads)
+{
+    return std::get<0>(run_plane_logged(plane_handle, polar_handle, values, max_threads));
+}
+
+std::vector<OppResult> run_plane_points(PlaneHandle const &plane_handle, PlanePolarHandle const &polar_handle,
+                                        std::vector<Point3> const &points, int max_threads)
+{
+    return std::get<0>(run_plane_points_logged(plane_handle, polar_handle, points, max_threads));
 }
 
 using SpanData = nb::typed<nb::dict, std::string, Array1d>;
@@ -690,6 +727,10 @@ void bind_analysis(nb::module_ &m)
     m.def("run_plane_points", &run_plane_points, nb::arg("plane"), nb::arg("polar"), nb::arg("points"),
           nb::arg("max_threads") = 1,
           "Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.");
+    m.def("run_plane_logged", &run_plane_logged, nb::arg("plane"), nb::arg("polar"), nb::arg("values"),
+          nb::arg("max_threads") = 1, "As run_plane; returns (points, log), log: the core's log of the run. Use flow5.run.");
+    m.def("run_plane_points_logged", &run_plane_points_logged, nb::arg("plane"), nb::arg("polar"), nb::arg("points"),
+          nb::arg("max_threads") = 1, "As run_plane_points; returns (points, log). Use flow5.run_points.");
 }
 
 } // namespace flow5py

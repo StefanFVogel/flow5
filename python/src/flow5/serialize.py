@@ -32,10 +32,11 @@ class StabilityDict(TypedDict):
 
 
 class ResultsDict(TypedDict):
-    """Rows of a run; ``stability`` per row for type 7 points."""
+    """Rows of a run; ``stability`` per row for type 7 points, ``warnings`` from the core's log."""
 
     rows: list[Row]
     stability: NotRequired[list[StabilityDict | None]]
+    warnings: NotRequired[list[str]]
 
 
 class SweepDict(TypedDict):
@@ -142,8 +143,13 @@ def table_to_csv(table: Mapping[str, Sequence[Number]]) -> str:
 
 
 def results_to_dict(results: PlaneResults, flap_names: Sequence[str] = ()) -> ResultsDict:
-    """JSON-ready results: ``rows`` (see ``results_table``) and, for type 7 points, ``stability`` per row."""
+    """JSON-ready results: ``rows`` (see ``results_table``), ``stability`` and ``warnings`` (see ``ResultsDict``).
+
+    ``warnings`` holds ``PlaneResults.log_issues`` and is only present if the core reported any.
+    """
     data: ResultsDict = {"rows": table_rows(results_table(results, flap_names))}
+    if results.log_issues:
+        data["warnings"] = list(results.log_issues)
     stability = [opp.stability for opp in results.points]
     if any(result is not None for result in stability):
         data["stability"] = [None if result is None else stability_to_dict(result) for result in stability]

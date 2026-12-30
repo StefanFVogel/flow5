@@ -81,6 +81,20 @@ def test_polar_matches_cpp_example(polar_name: str) -> None:
     assert results.log
 
 
+@pytest.mark.parametrize("cl_sequence", [False, True])
+def test_fixed_flap_points_store_the_flap_angle_as_control(cl_sequence: bool) -> None:
+    flap_angle = 5.0
+    polar = flow5.create_foil_polar(
+        flapped_foil(), flow5.FoilFixedSpeedPolar(reynolds=2.0e5, flap_angle=flap_angle), "T1 flap"
+    )
+    ranges = [(0.3, 0.9, 0.2)] if cl_sequence else [(0.0, 6.0, 2.0)]
+
+    results = flow5.run_foil(polar, ranges, cl_sequence=cl_sequence)
+
+    assert results.table["control"].size > 0
+    np.testing.assert_array_equal(results.table["control"], flap_angle)
+
+
 def test_polar_properties() -> None:
     foil = flapped_foil()
     control = flow5.create_foil_polar(foil, flow5.FoilControlPolar(reynolds=2.0e5, alpha=2.0), "T6")

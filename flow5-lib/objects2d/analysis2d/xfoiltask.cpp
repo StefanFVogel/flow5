@@ -520,8 +520,8 @@ bool XFoilTask::alphaSequence(bool bAlpha)
                     pOpPoint->setTheStyle(m_pPolar->theStyle());
                     pOpPoint->setPolarType(m_pPolar->type());
                     addXFoilData(pOpPoint, m_XFoilInstance, m_pFoil);
-                    m_pPolar->addOpPointData(pOpPoint); // store the data on the fly; a polar is only used by one task at a time
                     pOpPoint->setTheta(m_pPolar->TEFlapAngle());
+                    m_pPolar->addOpPointData(pOpPoint); // store the data on the fly; a polar is only used by one task at a time
 
                     if(m_bKeepOpps) m_OpPoints.push_back(pOpPoint);
                     else delete pOpPoint;

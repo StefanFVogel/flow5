@@ -16,7 +16,7 @@ T1_NAME = "T1"
 CONTROL = -3.0
 T1_VELOCITY = 12.0
 T1_ALPHAS = [0.0, 4.0]
-RELOAD_TOLERANCE = 1e-4  # relative; the core's .fl5 round trip is not bitwise (CL 1.5e-6, alpha 7e-5)
+RELOAD_TOLERANCE = 2e-4  # relative; trimmed alpha moves by up to 1.1e-4 after a .fl5 reload (repanelled foils, #31)
 
 
 def make_project() -> tuple[flow5.Plane, flow5.PlanePolar, flow5.PlanePolar]:
@@ -71,6 +71,21 @@ def test_reloaded_project_runs_again(
     assert again.alpha == pytest.approx(trimmed.alpha, rel=RELOAD_TOLERANCE)
     assert again.flaps == trimmed.flaps
     assert flow5.trimmed_state(plane, t7, CONTROL + 1.0, max_threads=MAX_THREADS).alpha < trimmed.alpha
+
+
+def test_reload_recomputes_bitwise_without_repanelled_foils(tmp_path: Path) -> None:
+    """The reload deviation comes from Foil.repanel (#31): without it, results after loading are identical."""
+    flow5.Foil.naca(10, panels=150, name=ROOT_FOIL)
+    flow5.Foil.naca(10, panels=150, name=ELEVON_FOIL).set_te_flap(*ELEVON_HINGE)
+    spec = flow5.FixedSpeedPolar(velocity=T1_VELOCITY, flaps={"Main wing_flap_1": -2.0})
+    plane = build_flying_wing()
+    before = flow5.run(plane, flow5.create_polar(plane, spec, T1_NAME), T1_ALPHAS, max_threads=MAX_THREADS)
+    path = tmp_path / "plain_foils.fl5"
+    flow5.save_project(str(path))
+    reloaded = named(flow5.load_project(str(path)).planes, PYTHON_PLANE_NAME)
+
+    after = flow5.run(reloaded, flow5.create_polar(reloaded, spec, "again"), T1_ALPHAS, max_threads=MAX_THREADS)
+    assert after.table["cl"].tolist() == before.table["cl"].tolist()
 
 
 def test_load_project_errors(tmp_path: Path) -> None:

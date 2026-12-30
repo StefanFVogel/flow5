@@ -101,7 +101,7 @@ Stand Teil-PR 5. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Gru
 | | `.dat`-Export | ✓ | `Foil.to_dat` |
 | | Splines, Wölbung/Dicke, LE-Radius, TE-Spalt, Normieren, Skalieren, Koordinaten-Editor | – | Werkzeuge zum Formen; in Python über eigene Koordinaten + `.dat` (`Foil.from_dat`) erreichbar. Kandidat für ein Folge-Issue, falls gebraucht |
 | 2D-Analyse (`xdirect`) | T1-Polare, α-Sequenz (XFoil) | ✓ | `Polar.fixed_speed`, `run_xfoil` |
-| | T2/T3/T4/T6, CL-Sequenz, 2D-Klappenwinkel | ✓ | `FoilFixedSpeedPolar` … `FoilControlPolar`, `create_foil_polar`, `run_foil(…, cl_sequence=True)`, `flap_angle`; Steuerwert der T1–T3-Punkte im Kern 0 (#27) |
+| | T2/T3/T4/T6, CL-Sequenz, 2D-Klappenwinkel | ✓ | `FoilFixedSpeedPolar` … `FoilControlPolar`, `create_foil_polar`, `run_foil(…, cl_sequence=True)`, `flap_angle`; `control` = Klappenwinkel des Punkts |
 | | Batch über mehrere Re/Profile | ◐ | Python-Schleife über `Polar.fixed_speed` + `run_xfoil` |
 | | Operating Points (Cp, Grenzschicht) | – | `run_xfoil` verwirft die OpPoints (Speicher); Kandidat für ein Folge-Issue |
 | | Polar-Export CSV | ✓ | `Polar.export_csv`, `Polar.data` |

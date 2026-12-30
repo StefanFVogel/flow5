@@ -799,6 +799,14 @@ def run_plane_points(plane: Plane, polar: PlanePolar, points: Sequence[tuple[flo
     Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.
     """
 
+def run_plane_logged(plane: Plane, polar: PlanePolar, values: Sequence[float], max_threads: int = 1) -> tuple[list[PlaneOpp], str]:
+    """
+    As run_plane; returns (points, log), log: the core's log of the run. Use flow5.run.
+    """
+
+def run_plane_points_logged(plane: Plane, polar: PlanePolar, points: Sequence[tuple[float, float, float]], max_threads: int = 1) -> tuple[list[PlaneOpp], str]:
+    """As run_plane_points; returns (points, log). Use flow5.run_points."""
+
 MAX_TIME_STEPS: int = 1000000
 
 def forced_response(stability: StabilityResult, control: int, times: Sequence[float], values: Sequence[float], dt: float, steps: int, longitudinal: bool) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,))], Annotated[NDArray[numpy.float64], dict(shape=(None, None))]]:

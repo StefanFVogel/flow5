@@ -279,6 +279,9 @@ def test_missing_points_warn(plane: flow5.Plane) -> None:
     with pytest.warns(flow5.MissingPointsWarning, match="1 of 2"):
         results = flow5.run(plane, polar, [-3.0, 5.0])  # no trim with positive lift for TE down (flying wing)
     assert [opp.ctrl for opp in results.points] == [-3.0]
+    assert "Unsuccessful attempt to trim the model for control position = 5.00" in results.log
+    assert "Unsuccessful attempt to trim the model for control position = 5.00 - skipping." in results.log_issues
+    assert not any("Calculating" in line for line in results.log_issues)
 
 
 def test_ambiguous_inputs_are_rejected(plane: flow5.Plane) -> None:

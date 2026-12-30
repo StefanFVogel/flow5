@@ -4,7 +4,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Annotated
 
-from mcp.server.mcpserver import Context, MCPServer
+import anyio
+from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from pydantic import Field
 
@@ -20,6 +21,7 @@ from flow5.mcp_server.analysis_service import (
 )
 from flow5.mcp_server.object_service import ExportKind, ObjectService
 from flow5.mcp_server.result_documents import CSV_SUFFIX, JSON_SUFFIX, RESULT_URI, result_csv, result_json
+from flow5.mcp_server.result_plot import MAX_PANELS, PLOT_MIME_TYPE, PLOT_SUFFIX, ResultPlotter, plotting_available
 from flow5.mcp_server.session import Flow5Session, StoredResult
 from flow5.mcp_server.workspace import Workspace
 from flow5.serialize import DEFAULT_SUMMARY_ROWS
@@ -38,7 +40,8 @@ Typical order: create_foil (hinge for flaps) -> build_plane -> create_polar or s
 get_results / time_response.
 Objects live in one server-side session and are addressed by ID: planes by name, plane polars as
 "<plane>/<polar>", results as r1, r2, ... Answers are compact (rounded, at most 20 rows); use
-get_results for more rows or columns, the resources flow5://results/<id>.csv|.json for everything.
+get_results for more rows or columns, the resources flow5://results/<id>.csv|.json for everything
+(and plot_result or flow5://results/<id>.png for a diagram, if the server has matplotlib).
 Flaps are named "<wing>_flap_<n>", numbered from the left to the right tip; + deflection = trailing
 edge down. Long runs report progress and stop at timeout_s; a running core step always finishes,
 later steps are skipped."""
@@ -67,6 +70,7 @@ class Flow5Tools:
         self._session = session
         self._analysis = AnalysisService(session)
         self._objects = ObjectService(session, workspace)
+        self._plotter = ResultPlotter()
 
     def register(self, server: MCPServer) -> None:
         """Add all tools to ``server``; their docstrings are the descriptions the client sees."""
@@ -91,6 +95,10 @@ class Flow5Tools:
         json_resource = server.resource(RESULT_URI + JSON_SUFFIX, mime_type="application/json", description="Result")
         csv_resource(self.result_as_csv)
         json_resource(self.result_as_json)
+        if plotting_available():
+            server.add_tool(self.plot_result, structured_output=False)
+            plot_resource = server.resource(RESULT_URI + PLOT_SUFFIX, mime_type=PLOT_MIME_TYPE, description="Plot")
+            plot_resource(self.result_as_png)
 
     def result_as_csv(self, result_id: str) -> str:
         """All rows and columns of a stored result as CSV."""
@@ -99,6 +107,33 @@ class Flow5Tools:
     def result_as_json(self, result_id: str) -> str:
         """All rows of a stored result as JSON records."""
         return result_json(self._stored(result_id))
+
+    def result_as_png(self, result_id: str) -> bytes:
+        """The typical plot of a stored result as PNG, e.g. Cm over deflection for a flap sweep."""
+        stored = self._stored(result_id)
+        with tool_errors():
+            return self._plotter.render(stored, self._plotter.default_axes(stored))
+
+    async def plot_result(
+        self,
+        result_id: Annotated[str, Field(description="Result ID, e.g. r1")],
+        y: Annotated[
+            list[str] | None, Field(max_length=MAX_PANELS, description="Columns, one panel each; omit for default")
+        ] = None,
+        x: Annotated[str | None, Field(description="Column on the x axis; omit for the running variable")] = None,
+        series: Annotated[str | None, Field(description="Column with one line per value, e.g. alpha")] = None,
+    ) -> Image:
+        """PNG line plot of a stored result, with axis units and a legend per series.
+
+        Defaults: flap sweep Cm over deflection [deg] with one line per alpha (or V, beta); polar run CL,
+        CD, Cm over the running variable; trim scan V, CL, Cm over the control; time response all states
+        over time [s]. Only call it when a diagram is wanted: an image costs far more than a table.
+        """
+        with tool_errors():
+            stored = self._session.result(result_id)
+            axes = self._plotter.axes(stored, x, y, series)
+            png = await anyio.to_thread.run_sync(self._plotter.render, stored, axes)
+            return Image(data=png, format="png")
 
     async def export(
         self,
@@ -263,7 +298,8 @@ class Flow5Tools:
         """Run a plane polar and store the result (CL, CD, Cm, ..., hinge moments per flap).
 
         Returns a result ID and a compact table. A polar is frozen after its first run; points of later
-        runs are appended. Points the core cannot solve (e.g. no trim) are counted in failed_in_core.
+        runs are appended. Points the core cannot solve (e.g. no trim) are counted in failed_in_core;
+        core_warnings holds the core's log lines that explain them.
         """
         async with self._session.lock:
             with tool_errors():
