@@ -23,9 +23,12 @@ installierte Paket: Nach Änderungen am Python-Code `python_test.sh` erneut lauf
 **Ohne Container.** Gegen vorab gebaute Kern-Libraries (siehe `python/README.md`, „Bauen"):
 
 ```bash
-FLOW5_PREFIX=<prefix> pip install "./python[mcp]"
+FLOW5_PREFIX=<prefix> pip install "./python[mcp]"          # mit Diagrammen: "./python[mcp,plot]"
 flow5-mcp                        # oder: python -m flow5.mcp_server
 ```
+
+Diagramme (`plot_result`, `flow5://results/<id>.png`) brauchen matplotlib (Extra `plot`, im Container über das
+Extra `test` installiert). Ohne matplotlib läuft der Server unverändert, nur ohne diese beiden Zugänge.
 
 ## Konfiguration
 
@@ -66,6 +69,7 @@ Bei lokaler Installation `"command": "flow5-mcp"` und `"env": {"FLOW5_MCP_WORKSP
 | `time_response` | Zeitantwort um einen Trimmpunkt: Zwangs-, Anfangs- oder Modalantwort |
 | `run_polar` | Polare über Werte der Laufvariablen bzw. (T8) Betriebspunkte rechnen |
 | `get_results` | Zeilen- und Spaltenausschnitt eines gespeicherten Ergebnisses |
+| `plot_result` | Ergebnis als PNG-Liniendiagramm (nur mit matplotlib), z. B. Cm über Klappenwinkel je α |
 | `load_file` | `.fl5`-Projekt (ersetzt alle Objekte), Plane-XML oder Polar-XML laden |
 | `export` | Projekt als `.fl5`, Flugzeug samt Polaren als Fall (JSON/YAML, `flow5.case_export`), Flugzeug/Polare als XML, Ergebnis als CSV/JSON in den Workspace schreiben |
 | `list_session` / `reset_session` | Sitzung anzeigen bzw. alle Kern-Objekte löschen |
@@ -96,6 +100,25 @@ Wertebereiche je Spalte) und eine Ergebnis-ID. Mehr gibt es über drei Wege:
   200 Zeilen je Aufruf.
 - Ressourcen `flow5://results/<id>.csv` und `flow5://results/<id>.json`: das vollständige Ergebnis.
 - `export(kind="result_csv" | "result_json", path=…, object_id=<id>)`: das Ergebnis als Datei im Workspace.
+
+## Diagramme (#29)
+
+Mit matplotlib liefert der Server Ergebnisse auch als PNG. Gezeichnet wird mit dem Agg-Backend, ohne pyplot und
+ohne Display. Ein Bild gibt es **nur auf Anfrage**, keine Tool-Antwort enthält eines. Die Antworten nennen nur
+zusätzlich die URI `flow5://results/<id>.png`.
+
+- `plot_result(result_id, y, x, series)`: ein Panel je y-Spalte (höchstens 6) mit Einheit, eine Linie je Wert von
+  `series` und eine Legende. Nicht angegebene Teile nehmen die Vorgaben.
+- Ressource `flow5://results/<id>.png`: das Vorgabe-Diagramm.
+
+| Ergebnis | Vorgabe |
+|---|---|
+| `sweep_flaps` | Cm über `deflection` [deg], eine Linie je α (bzw. V, β), wenn mehrere Werte gerechnet wurden |
+| `run_polar` | CL, CD, Cm über die Laufvariable (α, V, β oder Steuerwert) |
+| `trim` | V, CL, Cm der Suchpunkte über den Steuerwert |
+| `time_response` | alle Zustände über `time` [s] (SI/rad) |
+
+Ein Bild kostet deutlich mehr Tokens als die kompakte Tabelle (640 px breit, je Panel 200 px hoch).
 
 ## Lange Läufe: Fortschritt, Zeitlimit, Abbruch
 
@@ -134,5 +157,5 @@ nur aus Tool-Aufrufen ohne Eingabedateien, gegen die C++-Referenz.
 
 - Eine Sitzung pro Prozess. Parallele, unabhängige Sitzungen brauchen getrennte Server-Prozesse.
 - Abbruch und Zeitlimit greifen nur zwischen Schritten (siehe oben).
-- Plots liefert der Server nicht, nur Tabellen (#29).
+- Diagramme sind einfache Liniendiagramme aus den Ergebnisspalten (keine Konturen, Flächen oder 3D-Ansichten).
 - `.fl5`-Roundtrip: Neuberechnungen nach dem Laden weichen leicht von denen vor dem Speichern ab (#31).
