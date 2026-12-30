@@ -18,6 +18,7 @@
 
 #include <api.h>
 #include <foil.h>
+#include <geom_params.h>
 #include <objects2d.h>
 #include <objects2d_globals.h>
 #include <polar.h>
@@ -39,6 +40,9 @@ constexpr int MIN_NACA_PANELS = 20;
 constexpr int MAX_NACA_PANELS = MAX_FOIL_NODES - 4;
 constexpr int MAX_NACA_DIGITS = 99999;
 constexpr int MAX_POINTS_PER_RUN = 1000;
+constexpr int MAX_FLAP_ANGLES_PER_RANGE = 100; // XFoilTask::thetaSequence() silently stops after 100 angles
+constexpr double MIN_REYNOLDS_STEP = 1.0;      // XFoilTask::ReSequence() ends REYNOLDSPRECISION past the end value
+constexpr double MAX_ALPHA = 90.0;
 
 using Array2d = nb::ndarray<nb::numpy, double, nb::ndim<2>>;
 
@@ -191,24 +195,64 @@ std::string foil_to_dat(FoilHandle const &handle)
     return text;
 }
 
-PolarHandle make_fixed_speed_polar(FoilHandle const &foil_handle, std::string const &name, double reynolds,
-                                   double mach, double ncrit, double xtr_top, double xtr_bot)
+void validate_flow(double reynolds, double mach, double ncrit, double xtr_top, double xtr_bot)
 {
-    Foil const *foil = foil_handle.get();
-    if (name.empty())
-        throw std::invalid_argument("polar name must not be empty");
-    if (!std::isfinite(reynolds) || !std::isfinite(ncrit) || !(reynolds > 0.0) || !(mach >= 0.0 && mach < 1.0) ||
-        !(ncrit > 0.0))
-        throw std::invalid_argument("require reynolds > 0, 0 <= mach < 1 and ncrit > 0");
+    if (!std::isfinite(reynolds) || !(reynolds > 0.0))
+        throw std::invalid_argument("reynolds must be finite and > 0");
+    if (!(mach >= 0.0 && mach < 1.0))
+        throw std::invalid_argument("mach must be in [0, 1)");
+    if (!std::isfinite(ncrit) || !(ncrit > 0.0))
+        throw std::invalid_argument("ncrit must be finite and > 0");
     if (!(xtr_top >= 0.0 && xtr_top <= 1.0) || !(xtr_bot >= 0.0 && xtr_bot <= 1.0))
         throw std::invalid_argument("forced transition locations must be in [0, 1] (x/c)");
+}
+
+xfl::enumPolarType foil_polar_type(int type)
+{
+    switch (type)
+    {
+        case 1: return xfl::T1POLAR;
+        case 2: return xfl::T2POLAR;
+        case 3: return xfl::T3POLAR;
+        case 4: return xfl::T4POLAR;
+        case 6: return xfl::T6POLAR;
+        default: throw std::invalid_argument("foil polar type must be 1, 2, 3, 4 or 6");
+    }
+}
+
+// reynolds: Re (type 1), Re.sqrt(CL) (type 2), Re.CL (type 3), Re (type 6); ignored for type 4, which runs over Re
+// alpha [deg]: types 4 and 6; flap_angle [deg]: trailing-edge flap of types 1 to 4, type 6 runs over it
+PolarHandle make_foil_polar(FoilHandle const &foil_handle, std::string const &name, int type, double reynolds,
+                            double alpha, double mach, double ncrit, double xtr_top, double xtr_bot, double flap_angle)
+{
+    Foil const *foil = foil_handle.get();
+    xfl::enumPolarType const polar_type = foil_polar_type(type);
+    if (name.empty())
+        throw std::invalid_argument("polar name must not be empty");
+    validate_flow(polar_type == xfl::T4POLAR ? 1.0 : reynolds, mach, ncrit, xtr_top, xtr_bot);
+    if (!(std::fabs(alpha) <= MAX_ALPHA) || !std::isfinite(flap_angle))
+        throw std::invalid_argument("alpha must be in [-90, 90] and flap_angle finite [deg]");
+    if (polar_type == xfl::T4POLAR && reynolds != 0.0)
+        throw std::invalid_argument("type 4 polars run over the Reynolds number; pass reynolds = 0");
+    if (polar_type == xfl::T6POLAR && flap_angle != 0.0)
+        throw std::invalid_argument("type 6 polars run over the flap angle; pass flap_angle = 0");
     if (Objects2d::polar(foil, name))
         throw std::invalid_argument("foil '" + foil->name() + "' already has a polar named '" + name + "'");
 
-    Polar *polar = Objects2d::createPolar(foil, xfl::T1POLAR, reynolds, mach, ncrit, xtr_top, xtr_bot);
+    double const spec = polar_type == xfl::T4POLAR ? alpha : reynolds;
+    Polar *polar = Objects2d::createPolar(foil, polar_type, spec, mach, ncrit, xtr_top, xtr_bot);
     polar->setName(name);
+    if (polar_type == xfl::T6POLAR)
+        polar->setAoaSpec(alpha);
+    polar->setTEFlapAngle(flap_angle);
     Objects2d::insertPolar(polar);
     return {foil->name(), name, g_session};
+}
+
+PolarHandle make_fixed_speed_polar(FoilHandle const &foil_handle, std::string const &name, double reynolds,
+                                   double mach, double ncrit, double xtr_top, double xtr_bot)
+{
+    return make_foil_polar(foil_handle, name, 1, reynolds, 0.0, mach, ncrit, xtr_top, xtr_bot, 0.0);
 }
 
 using PolarData = nb::typed<nb::dict, std::string, Array1d>;
@@ -228,6 +272,7 @@ PolarData polar_data(PolarHandle const &handle)
     data["cpmin"] = to_numpy(polar->m_Cpmn);
     data["hinge_moment"] = to_numpy(polar->m_HMom);
     data["reynolds"] = to_numpy(polar->m_Re);
+    data["control"] = to_numpy(polar->m_Control);
     return data;
 }
 
@@ -238,36 +283,61 @@ std::string polar_export(PolarHandle const &handle)
     return text;
 }
 
-using AlphaRange = std::tuple<double, double, double>;
+using AnalysisRanges = std::vector<std::tuple<double, double, double>>;
 
-void validate_ranges(std::vector<AlphaRange> const &ranges)
+void validate_ranges(AnalysisRanges const &ranges, Polar const *polar)
 {
     if (ranges.empty())
-        throw std::invalid_argument("at least one alpha range is required");
+        throw std::invalid_argument("at least one range is required");
     double points = 0.0;
     for (auto const &[start, end, step] : ranges)
     {
         if (!std::isfinite(start) || !std::isfinite(end) || !std::isfinite(step) || step == 0.0)
-            throw std::invalid_argument("alpha range needs finite (start, end, step) with step != 0");
-        points += std::fabs(end - start) / std::fabs(step) + 1.0;
+            throw std::invalid_argument("range needs finite (start, end, step) with step != 0");
+        double range_points = std::floor(std::fabs(end - start) / std::fabs(step)) + 1.0;
+        if (polar->isFixedaoaPolar())
+        {
+            if (!(std::min(start, end) > 0.0) || std::fabs(step) < MIN_REYNOLDS_STEP)
+                throw std::invalid_argument("type 4 polars run over the Reynolds number; range values must be > 0 "
+                                            "and the step >= 1");
+            range_points = std::floor((std::fabs(end - start) + REYNOLDSPRECISION) / std::fabs(step)) + 1.0;
+        }
+        if (polar->isControlPolar() && range_points > MAX_FLAP_ANGLES_PER_RANGE)
+            throw std::invalid_argument("a type 6 range has at most " + std::to_string(MAX_FLAP_ANGLES_PER_RANGE) +
+                                        " flap angles (core limit)");
+        points += range_points;
     }
     if (points > MAX_POINTS_PER_RUN)
-        throw std::invalid_argument("alpha ranges exceed " + std::to_string(MAX_POINTS_PER_RUN) + " points per run");
+        throw std::invalid_argument("ranges exceed " + std::to_string(MAX_POINTS_PER_RUN) + " points per run");
 }
 
-std::string run_xfoil(PolarHandle const &polar_handle, std::vector<AlphaRange> const &alpha_ranges)
+void validate_run(Polar const *polar, Foil const *foil, bool cl_sequence)
+{
+    if (!polar->isType123() && !polar->isType4() && !polar->isType6())
+        throw std::invalid_argument("polar '" + polar->name() + "' is not a foil polar of type 1, 2, 3, 4 or 6");
+    if (cl_sequence && !polar->isType123())
+        throw std::invalid_argument("a CL sequence needs a type 1, 2 or 3 polar");
+    bool const deflected = polar->isControlPolar() || std::fabs(polar->TEFlapAngle()) > FLAPANGLEPRECISION;
+    if (deflected && !foil->hasTEFlap())
+        throw std::invalid_argument("foil '" + foil->name() + "' has no trailing-edge flap; call set_te_flap first");
+}
+
+// log and whether points failed to converge or the core stopped the run early (XFoilTask::hasErrors)
+using XFoilRun = std::tuple<std::string, bool>;
+
+XFoilRun run_foil_polar(PolarHandle const &polar_handle, AnalysisRanges const &ranges, bool cl_sequence)
 {
     Polar *polar = polar_handle.get();
     Foil *foil = FoilHandle{polar_handle.foil_name, polar_handle.session}.get();
-    if (!polar->isFixedSpeedPolar())
-        throw std::invalid_argument("only fixed-speed (type 1) polars are supported so far");
-    validate_ranges(alpha_ranges);
+    validate_run(polar, foil, cl_sequence);
+    validate_ranges(ranges, polar);
 
     // ~8 MB of XFoil work arrays: heap, not stack (thread stacks are smaller)
     auto task = std::make_unique<XFoilTask>();
     if (!task->initialize(*foil, polar, false)) // false: results go into the polar, OpPoint objects are discarded
         throw std::runtime_error("XFoil could not be initialised for foil '" + foil->name() + "':\n" + task->log());
-    for (auto const &[start, end, step] : alpha_ranges)
+    task->setAoAAnalysis(!cl_sequence);
+    for (auto const &[start, end, step] : ranges)
         task->appendRange(true, start, end, step);
 
     {
@@ -275,7 +345,12 @@ std::string run_xfoil(PolarHandle const &polar_handle, std::vector<AlphaRange> c
         nb::gil_scoped_release release;
         task->run();
     }
-    return task->log();
+    return {task->log(), task->hasErrors()};
+}
+
+std::string run_xfoil(PolarHandle const &polar_handle, AnalysisRanges const &ranges, bool cl_sequence)
+{
+    return std::get<0>(run_foil_polar(polar_handle, ranges, cl_sequence));
 }
 
 } // namespace
@@ -325,17 +400,32 @@ NB_MODULE(_core, m)
                     nb::arg("xtr_bot") = 1.0, "Create a type-1 (fixed Reynolds number) polar for a foil.")
         .def_prop_ro("name", [](PolarHandle const &h) { return h.get()->name(); })
         .def_prop_ro("foil_name", [](PolarHandle const &h) { return h.get()->foilName(); })
-        .def_prop_ro("reynolds", [](PolarHandle const &h) { return h.get()->Reynolds(); })
+        .def_prop_ro("reynolds", [](PolarHandle const &h) { return h.get()->Reynolds(); },
+                     "Re (types 1, 6), Re.sqrt(CL) (type 2), Re.CL (type 3); not used by type 4.")
+        .def_prop_ro("type", [](PolarHandle const &h) { return int(h.get()->type()) + 1; },
+                     "Polar type 1, 2, 3, 4 or 6.")
+        .def_prop_ro("alpha", [](PolarHandle const &h) { return h.get()->aoaSpec(); },
+                     "Angle of attack [deg] of type 4 and 6 polars.")
+        .def_prop_ro("flap_angle", [](PolarHandle const &h) { return h.get()->TEFlapAngle(); },
+                     "Trailing-edge flap angle [deg] of type 1 to 4 polars.")
         .def_prop_ro("size", [](PolarHandle const &h) { return h.get()->dataSize(); })
         .def("data", &polar_data, "Polar results as a dict of 1-D numpy arrays, sorted by alpha [deg].")
         .def("export_csv", &polar_export, "Polar header and results in flow5's CSV export format.")
         .def("__repr__",
              [](PolarHandle const &h) { return "<flow5.Polar '" + h.name + "' of '" + h.foil_name + "'>"; });
 
-    m.def("run_xfoil", &run_xfoil, nb::arg("polar"), nb::arg("alpha_ranges"),
-          "Run an XFoil analysis over (start, end, step) alpha ranges [deg]; the sweep direction follows start->end, "
-          "step is used as a magnitude (as in the core). Results are stored in the polar. "
+    m.def("make_foil_polar", &make_foil_polar, nb::arg("foil"), nb::arg("name"), nb::arg("type"),
+          nb::arg("reynolds"), nb::arg("alpha"), nb::arg("mach"), nb::arg("ncrit"), nb::arg("xtr_top"),
+          nb::arg("xtr_bot"), nb::arg("flap_angle"),
+          "Create a foil polar of type 1, 2, 3, 4 or 6; use flow5.create_foil_polar.");
+    m.def("run_xfoil", &run_xfoil, nb::arg("polar"), nb::arg("alpha_ranges"), nb::arg("cl_sequence") = false,
+          "Run an XFoil analysis over (start, end, step) ranges of the running variable: alpha [deg] or, with "
+          "cl_sequence, CL (types 1-3), Re (type 4), flap angle [deg] (type 6). The sweep direction follows "
+          "start->end, step is used as a magnitude (as in the core). Results are stored in the polar. "
           "Releases the GIL while running. Returns the XFoil log.");
+    m.def("run_foil_polar", &run_foil_polar, nb::arg("polar"), nb::arg("ranges"), nb::arg("cl_sequence"),
+          "As run_xfoil; returns (log, errors), errors: points failed or the core stopped the run early. "
+          "Use flow5.run_foil.");
     m.def(
         "foil_names",
         []() {

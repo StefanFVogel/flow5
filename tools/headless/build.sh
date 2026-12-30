@@ -9,7 +9,7 @@ BUILD=${BUILD:-$SRC/build-headless}
 PREFIX=$BUILD/prefix
 JOBS=${JOBS:-$(nproc)}
 EXAMPLES=("$@")
-[ ${#EXAMPLES[@]} -eq 0 ] && EXAMPLES=(XFoilRun XFoilBatchRun PlaneRun1 PlaneRun2 PlaneRun3 PlaneRun4 PlaneRun5 PlaneRun6 FlyingWingFlaps)
+[ ${#EXAMPLES[@]} -eq 0 ] && EXAMPLES=(XFoilRun XFoilBatchRun PlaneRun1 PlaneRun2 PlaneRun3 PlaneRun4 PlaneRun5 PlaneRun6 FlyingWingFlaps XFoilPolarTypes)
 
 mkdir -p "$BUILD" "$PREFIX"
 
