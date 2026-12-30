@@ -7,6 +7,8 @@ from typing import TypedDict
 
 from flow5._core import (
     Foil,
+    FrameInput,
+    FuseInput,
     Plane,
     PlanePolar,
     PointMassInput,
@@ -27,6 +29,8 @@ from flow5.case import (
     FixedLiftPolarCase,
     FixedSpeedPolarCase,
     FoilCase,
+    FrameCase,
+    FuseCase,
     GlidePolarCase,
     Hinge,
     InertiaCase,
@@ -40,7 +44,7 @@ from flow5.case import (
     StabilityPolarCase,
     WingCase,
 )
-from flow5.geometry import PanelDistribution, WingType
+from flow5.geometry import MIN_SECTION_GAP, PanelDistribution, WingType
 
 DAT_SUFFIX = ".dat"
 STABILITY_POLAR_TYPE = 7
@@ -75,8 +79,11 @@ class CaseExporter:
 
     Foils listed in ``known_foils`` (e.g. those of the case the plane was built from) are kept as they
     are; every other foil is written as ``<foil name>.dat`` to ``foil_dir`` with its hinges (an existing
-    file with other contents is only replaced with ``overwrite``). Planes with a fuselage cannot be
-    described (no fuselage builder, #22).
+    file with other contents is only replaced with ``overwrite``). A NURBS fuselage becomes a
+    ``FuseCase``; other fuselage types cannot be described. Wings are written in the form ``build_plane``
+    accepts, with the same strips: a section followed by one at the same y is dropped (the core skips
+    the empty strip between them, the second section defines the strip after it) and the panel counts
+    of the tip section, which starts no strip, are raised to at least 1.
     """
 
     def __init__(
@@ -98,8 +105,8 @@ class CaseExporter:
         """The case of the plane and the given polars of it.
 
         Raises:
-            CaseError: If the plane has a fuselage, a foil is unknown without ``foil_dir``, a polar
-                belongs to another plane or two controls share a name with different gains.
+            CaseError: If the plane has a fuselage other than a NURBS one, a foil is unknown without
+                ``foil_dir``, a polar belongs to another plane or two controls share a name with different gains.
         """
         plane_case = self.plane_case()
         paths = [f"polars[{i}]" for i in range(len(polars))]
@@ -122,17 +129,15 @@ class CaseExporter:
         return tuple(self._mixes.values())
 
     def plane_case(self) -> PlaneCase:
-        """Wings and point masses of the plane."""
+        """Wings, fuselage and point masses of the plane."""
         try:
             wings, masses, fuse = plane_inputs(self._plane)
         except ValueError as error:
             raise CaseError("plane", str(error)) from error
-        if fuse is not None:
-            # TODO(#22): describe the fuselage as a FuseCase
-            raise CaseError("plane", f"plane '{self._plane.name}' has a fuselage, which cases cannot describe yet")
         return PlaneCase(
             name=self._plane.name,
             wings=tuple(_wing_case(wing, f"plane.wings[{i}]") for i, wing in enumerate(wings)),
+            fuse=_fuse_case(fuse) if fuse is not None else None,
             point_masses=tuple(_point_mass_case(mass) for mass in masses),
             thick_surfaces=self._plane.thick_surfaces,
         )
@@ -440,7 +445,7 @@ def _wing_case(record: WingInput, path: str) -> WingCase:
     return WingCase(
         name=record.name,
         type=wing_type,
-        sections=tuple(_section_case(section) for section in record.sections),
+        sections=tuple(_section_case(section) for section in _buildable_sections(record.sections)),
         position=record.position,
         rx=record.rx,
         ry=record.ry,
@@ -451,6 +456,17 @@ def _wing_case(record: WingInput, path: str) -> WingCase:
         structural_mass=record.structural_mass,
         point_masses=tuple(_point_mass_case(mass) for mass in record.point_masses),
     )
+
+
+def _buildable_sections(sections: Sequence[SectionInput]) -> list[SectionInput]:
+    kept = [
+        section
+        for section, after in zip(sections, [*sections[1:], None])
+        if after is None or after.y - section.y > MIN_SECTION_GAP
+    ]
+    tip = kept[-1]
+    tip.nx, tip.ny = max(tip.nx, 1), max(tip.ny, 1)
+    return kept
 
 
 def _section_case(record: SectionInput) -> SectionCase:
@@ -471,3 +487,25 @@ def _section_case(record: SectionInput) -> SectionCase:
 
 def _point_mass_case(record: PointMassInput) -> PointMassCase:
     return PointMassCase(mass=record.mass, position=record.position, tag=record.tag)
+
+
+def _fuse_case(record: FuseInput) -> FuseCase:
+    return FuseCase(
+        name=record.name,
+        frames=tuple(_frame_case(frame) for frame in record.frames),
+        position=record.position,
+        x_panels=record.x_panels,
+        hoop_panels=record.hoop_panels,
+        u_degree=record.u_degree,
+        v_degree=record.v_degree,
+        u_edge_weight=record.u_edge_weight,
+        v_edge_weight=record.v_edge_weight,
+        bunch_amplitude=record.bunch_amplitude,
+        bunch_distribution=record.bunch_distribution,
+        structural_mass=record.structural_mass,
+        point_masses=tuple(_point_mass_case(mass) for mass in record.point_masses),
+    )
+
+
+def _frame_case(record: FrameInput) -> FrameCase:
+    return FrameCase(x=record.x, points=tuple(record.points), x_panels=record.x_panels, angle=record.angle)

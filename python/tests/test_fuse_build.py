@@ -1,6 +1,5 @@
 """NURBS fuselage built in Python (#22): the PlaneRun4 fuselage without XML, checked against the XML variant."""
 
-import numpy as np
 import pytest
 from test_plane_run import (
     MAX_THREADS,
@@ -10,10 +9,8 @@ from test_plane_run import (
     PLANERUN4_FUSE_MIN_SIZE,
     PLANERUN4_FUSE_WINGS,
     PLANERUN4_XML,
-    REFERENCE,
+    assert_matches_planerun4_reference,
     make_planerun4_foils,
-    read_csv,
-    significant_digit_tolerance,
 )
 
 import flow5
@@ -128,14 +125,7 @@ def test_python_fuselage_polar_matches_cpp_example() -> None:
 
     flow5.run_plane(plane, polar, PLANERUN4_ALPHAS, max_threads=MAX_THREADS)
 
-    reference = read_csv(REFERENCE / "planerun4_polar.csv")
-    data = polar.data()
-    assert polar.size == len(reference)
-    for column in reference[0]:
-        expected = np.array([float(row[column]) for row in reference])
-        tolerance = np.array([significant_digit_tolerance(row[column]) for row in reference])
-        deviation = np.abs(data[column] - expected)
-        assert np.all(deviation <= tolerance), f"{column}: max deviation {deviation.max():.3g}"
+    assert_matches_planerun4_reference(polar)
 
 
 def test_build_plane_takes_a_fuse_spec() -> None:

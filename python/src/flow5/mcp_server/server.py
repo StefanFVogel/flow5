@@ -195,9 +195,13 @@ class Flow5Tools:
                 return self._objects.create_foil(foil)
 
     async def build_plane(
-        self, plane: Annotated[PlaneCase, Field(description="Plane: name and wings (or xml), point masses")]
+        self,
+        plane: Annotated[PlaneCase, Field(description="Plane: name and wings (or xml), optional fuse, point masses")],
     ) -> dict[str, object]:
         """Build a plane from wings with sections root (y = 0) to tip, or read it from a plane XML.
+
+        An optional NURBS fuse has frames from nose to tail, each with control points [y, z] of the right
+        half from the top to the keel, all frames with the same number of points.
 
         Sections reference foils by name; create them first. Returns span, area, MAC, mass, CoG and
         the flap names to use in polars, sweeps and trims.
