@@ -16,6 +16,7 @@ T1_NAME = "T1"
 CONTROL = -3.0
 T1_VELOCITY = 12.0
 T1_ALPHAS = [0.0, 4.0]
+XML_DIGITS_TOLERANCE = 1e-5  # relative; the XML writer prints %g (6 significant digits)
 RELOAD_TOLERANCE = 2e-4  # relative; trimmed alpha moves by up to 1.1e-4 after a .fl5 reload (repanelled foils, #31)
 
 
@@ -118,6 +119,20 @@ def test_plane_and_polar_xml_export_round_trip(tmp_path: Path) -> None:
     assert [flap.name for flap in copy.flaps] == [flap.name for flap in plane.flaps]
     assert polar.type == t1.type
     assert polar.velocity == pytest.approx(T1_VELOCITY)
+
+
+def test_control_polar_xml_export_keeps_fractional_ranges(tmp_path: Path) -> None:
+    plane, _, _ = make_project()
+    spec = flow5.ControlPolar(velocity=(12.5, 12.5), alpha=(2.5, 2.5), mass=(0.85, 0.85), cog_x=(0.215, 0.215))
+    t6 = flow5.create_polar(plane, spec, "T6 ranges")
+    t6.to_xml(str(tmp_path / "t6.xml"))
+    copy = flow5.PlanePolar.from_xml(str(tmp_path / "t6.xml"), plane, name="T6 copy")
+
+    original = flow5.run(plane, t6, [0.0]).points[0]
+    reread = flow5.run(plane, copy, [0.0]).points[0]
+
+    assert (reread.velocity, reread.alpha, reread.mass) == pytest.approx((12.5, 2.5, 0.85))
+    assert reread.cm == pytest.approx(original.cm, rel=XML_DIGITS_TOLERANCE)
 
 
 def test_plane_xml_export_writes_the_foils_beside_it(tmp_path: Path) -> None:
