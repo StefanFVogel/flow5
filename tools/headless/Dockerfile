@@ -13,5 +13,7 @@ RUN dnf -y install --setopt=install_weak_deps=False \
         opencascade-devel \
         gmsh-devel \
         python3-devel python3-pip \
+        clang-tools-extra git-clang-format git \
     && dnf clean all
+# clang-tools-extra/git-clang-format: style check of new lines only, see docs/cpp-style.md
 # Deliberately no DISPLAY and no QT_QPA_PLATFORM: the core must not need one.

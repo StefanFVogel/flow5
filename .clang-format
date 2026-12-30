@@ -1,0 +1,68 @@
+# flow5 C++ style (upstream techwinder/flow5), measured in docs/cpp-style.md.
+#
+# ONLY for new or changed lines:   git clang-format <base-branch>
+# NEVER run clang-format -i on existing upstream files: the upstream style
+# (tight operators, {return m_x;}, aligned blocks) is not fully expressible
+# here and a full reformat would make upstream merges impossible.
+# Fit measured with tools/cpp-style/clang_format_fit.sh (see docs/cpp-style.md).
+---
+Language: Cpp
+Standard: c++20
+BasedOnStyle: LLVM
+
+# Indentation: 4 spaces, no tabs; access specifiers indented one level,
+# members two levels (class X\n{\n    public:\n        void f();).
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+IndentAccessModifiers: true
+AccessModifierOffset: 0
+IndentCaseLabels: true
+NamespaceIndentation: All
+ContinuationIndentWidth: 8
+
+# Braces: Allman everywhere, else on its own line.
+BreakBeforeBraces: Allman
+
+# No reflowing of long lines; upstream has no fixed limit.
+ColumnLimit: 0
+
+# Spacing: if(/for(/while(/switch( without space; T *p, T &r.
+SpaceBeforeParens: Never
+PointerAlignment: Right
+ReferenceAlignment: Right
+SpaceAfterCStyleCast: false
+SpacesInAngles: Never
+Cpp11BracedListStyle: true
+SpaceBeforeCpp11BracedList: false
+
+# Short constructs stay on one line where upstream writes them so.
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: AllIfsAndElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+
+# Keep what clang-format cannot model: include order, alignment, comments.
+SortIncludes: Never
+IncludeBlocks: Preserve
+AlignTrailingComments:
+  Kind: Leave
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignOperands: DontAlign
+AlignAfterOpenBracket: Align
+ReflowComments: false
+FixNamespaceComments: false
+InsertBraces: false
+QualifierAlignment: Leave
+
+# Blank lines: upstream separates functions by two blank lines.
+MaxEmptyLinesToKeep: 3
+KeepEmptyLines:
+  AtStartOfBlock: true
+  AtEndOfFile: false
+SeparateDefinitionBlocks: Leave
+
+BreakConstructorInitializers: BeforeColon
