@@ -24,6 +24,13 @@ tools/headless/run.sh tools/headless/run_examples.sh   # alle Beispiele headless
 - `run.sh` baut das Image `flow5-headless` bei Bedarf aus `tools/headless/Dockerfile`.
 - Die Upstream-CMakeLists der Beispiele setzen `/usr/local`-Pfade per `set(... CACHE)`; `build.sh` übergibt das Präfix daher über `CXXFLAGS`/`LDFLAGS`, ohne die Beispieldateien zu ändern.
 
+### Installierte Header von `flow5-io-lib`
+
+`make install` kopiert `flow5-io-lib/api/*.h` flach nach `<prefix>/include/flow5/`. 13 dieser Header (z. B. `xmlplanepolarwriter.h`, `xmlfusereader.h`) inkludieren aber `<api/xflxmlwriter.h>` bzw. `<api/xflxmlreader.h>`, und einen Ordner `api/` gibt es im Präfix nicht. Wer gegen das Präfix baut und diese Header nutzt, braucht einen der beiden Wege (Entscheidung #9: dokumentieren statt 13 Upstream-Header ändern):
+
+- **Quellbaum mitgeben:** `-I <repo>/flow5-io-lib`, dort liegt `api/`. So macht es `tools/headless/build.sh` für die Beispiele (`CXXFLAGS`).
+- **Kompatibilitäts-Header:** eine Datei `api/xflxmlwriter.h` (bzw. `api/xflxmlreader.h`) mit `#include <xflxmlwriter.h>` in einem eigenen Include-Verzeichnis. So macht es `python/CMakeLists.txt` für die Bindings (`compat/`), damit das Wheel nur das Präfix braucht.
+
 ### Laufergebnis
 
 | Beispiel | Exit | Laufzeit [s] | Inhalt |
