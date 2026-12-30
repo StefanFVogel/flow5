@@ -5,14 +5,14 @@ Ergebnis von Issue #16 (Teil von Epic #1). Stand: flow5 v7.60, 2026-12-29.
 Der Stil ist **aus dem Upstream-Code gemessen**, nicht festgelegt. Ziel: Neuer Code im Fork (Kern-Änderungen, Bindings, Beispiele) sieht aus wie Upstream-Code, damit Upstream-PRs mergebar bleiben und Diffs klein sind. Die Regeln gelten zunächst nur lokal in diesem Repo; eine Übernahme als Profil in `dev-standards` ist ein eigener Schritt.
 
 - Alle Zahlen stammen aus [cpp-style-metrics.md](cpp-style-metrics.md) und sind mit [`tools/cpp-style/measure_cpp_style.py`](../tools/cpp-style/measure_cpp_style.py) reproduzierbar.
-- Stichprobe: **alle** `.h`/`.cpp` der vier Module, also 939 Dateien und 325 716 Zeilen (keine Auswahl).
+- Stichprobe: **alle** `.h`/`.cpp` der vier Module, also 941 Dateien und 325 854 Zeilen (keine Auswahl).
 
 | Modul | Dateien | Zeilen | Charakter |
 |---|---|---|---|
-| `flow5-lib` | 277 | 95 772 | Kern, reines STL, kein Qt (außer nicht gebautem `objects3d/xml/`) |
+| `flow5-lib` | 279 | 96 134 | Kern, reines STL, kein Qt (außer nicht gebautem `objects3d/xml/`) |
 | `flow5-io-lib` | 53 | 17 650 | Import/Export, Qt6Core (`QString`) |
 | `XFoil-lib` | 4 | 14 181 | C++-Übersetzung des Fortran-Originals (eine Datei mit ~13 000 Zeilen) |
-| `flow5-app` | 605 | 198 113 | Qt-GUI (Widgets, OpenGL) |
+| `flow5-app` | 605 | 197 889 | Qt-GUI (Widgets, OpenGL) |
 
 **Einstufung** (Schwellen aus `/analyze`): **verbindlich** = in den Kern-Modulen `flow5-lib` und `flow5-io-lib` jeweils ≥ 80 % (Abweichungen sind Befunde). **Dominant** = 80–99 %, Ausreißer werden benannt. Unter 80 % steht ein Merkmal unter [uneinheitlich / offen](#uneinheitlich--offen). Angaben in der Form „88 / 75 / 95 / 91 %“ beziehen sich immer auf lib / io / XFoil / app.
 
@@ -54,14 +54,14 @@ Der Stil ist **aus dem Upstream-Code gemessen**, nicht festgelegt. Ziel: Neuer C
 
 | Regel | Beleg | Beispiel | Gegenbeispiel |
 |---|---|---|---|
-| **Klassen in PascalCase**, Domänen-Kürzel bleiben groß (`PlaneXfl`, `WingXfl`, `XFoilTask`) | 97 / 100 / – / 84 % | `flow5-lib/api/planexfl.h` | OpenGL-Klassen in `flow5-app` mit kleinem Präfix `gl3d…` (`gl3dXPlaneView`) sowie `fl5Color` (`flow5-lib`) – eine eigene Konvention (16 % in app) |
+| **Klassen in PascalCase**, Domänen-Kürzel bleiben groß (`PlaneXfl`, `WingXfl`, `XFoilTask`) | 98 / 100 / – / 84 % | `flow5-lib/api/planexfl.h` | OpenGL-Klassen in `flow5-app` mit kleinem Präfix `gl3d…` (`gl3dXPlaneView`) sowie `fl5Color` (`flow5-lib`) – eine eigene Konvention (16 % in app) |
 | **Methoden in camelCase**, Abkürzungen am Anfang bleiben groß (`TEGap()`, `LEFlapAngle()`) | Beginn klein: 96 / 100 / 90 / 99 % | `flow5-lib/api/foil.h:51` | die großen Anfänge sind fast nur solche Abkürzungen, z. B. `foil.h:61` `TEGap()` |
 | **Getter ohne `get`**: `name()`, `area()`, Setter mit `set`: `setName()`, Bool-Abfragen mit `is`/`has` | `x() const` ohne `get`: 100 % (lib 1376 : 2, app 594 : 2); `void setX(` 706× lib; `bool is…/has…()` 303× lib | `flow5-lib/api/foil.h:114-116` `hasTEFlap()` / `setTEFlap()` | `flow5-lib/api/polar.h:80` `getCm0()`, `flow5-app/interfaces/opengl/controls/gl3dgeomcontrols.h:62` `getDistance()` |
 | **Member-Präfix `m_`**, statische Member **`s_`** | in Klassen: lib 95 %, io 100 %, app 99 % | `flow5-lib/api/foil.h:225` `m_Description`, `XFoil-lib/xfoil.cpp:31` `XFoil::s_bCancel` | Werttypen mit öffentlichen Feldern ohne Präfix: `Vector3d::x/y/z` (`flow5-lib/api/vector3d.h:41-43`); XFoil siehe unten |
 | **Bool-Member `m_b…`** / `s_b…` | 99 % in allen Modulen | `flow5-lib/api/foil.h:228` `m_bFill` | 7 Stellen ohne `b` |
 | **Zeiger-Member `m_p…`** | lib 81 %, io 100 %, app 95 % (davon 52 % mit Widget-Kürzel, siehe app) | `flow5-lib/analysis3d/task3d.cpp:76` `m_pPA` | `double *m_dCp` (Zahlen-Arrays mit `m_d…`) |
 | **Container-Member/-Globale `oa`** („object array“) für Vektoren von Objektzeigern | – | `flow5-lib/api/objects2d.h:44` `s_oaFoil` | – |
-| **Zeiger-Parameter auf Objekte `p…`**: `Foil const *pFoil` | 74 / 99 / 0 / 83 % | `flow5-lib/api/foil.h:106` | numerische Arrays (`double *x`, `int *p`) tragen **kein** `p` (99 %), z. B. `flow5-lib/api/panel3.h:89` – das ist Regel, kein Ausreißer |
+| **Zeiger-Parameter auf Objekte `p…`**: `Foil const *pFoil` | 74 / 99 / 0 / 84 % | `flow5-lib/api/foil.h:106` | numerische Arrays (`double *x`, `int *p`) tragen **kein** `p` (99 %), z. B. `flow5-lib/api/panel3.h:89` – das ist Regel, kein Ausreißer |
 | **Bool-Parameter `b…`**: `bool bMeta` | 94 / 94 / 67 / 90 % | `flow5-lib/api/foil.h:106` | `void setTEFlap(bool b)` (`foil.h:116`) |
 | **Enums**: unscoped `enum enumXxx {WERT1, WERT2};`, Werte in GROSSBUCHSTABEN, meist in Namespace (`xfl::`) oder Klasse | `enum enum…`: 32 von 34 (lib), 19 von 23 (app); `enum class`: 0 | `flow5-lib/api/enums_objects.h:30` `enum enumPolarType {T1POLAR, …}` | `flow5-lib/api/testpanels.h:45` `enum PANELMETHOD`; einige Werte in PascalCase (`flow5-lib/api/part.h:41` `enumPartType {Wing, Fuse, Sail, OtherPart}`) |
 | **Konstanten** als `#define NAME wert` (GROSS) oder `const double NAME` in Namespaces; kein `constexpr` | `#define`: 59 / 0 / 19 / 83; `constexpr`: 0 | `flow5-lib/objects2d/foilobjects/foil.cpp:39` `#define MIDPOINTCOUNT 103` | – (für neuen Code siehe [offen](#uneinheitlich--offen)) |
@@ -91,7 +91,7 @@ Diese Merkmale sind **nicht** verbindlich. Für neuen Code steht jeweils ein Vor
 | **Leerzeichen um binäre Operatoren** (`a+b` vs. `a + b`) | eng: 68 / 81 / 58 / 80 % | überwiegend eng, aber in denselben Dateien gemischt (`flow5-lib/objects2d/foilobjects/foil.cpp:57` `k=0;k<…` neben `:73` `m_Color = …`). `clang-format` kann „eng“ nicht abbilden. | offen: tolerieren, was `clang-format` liefert (`a + b`), oder per Hand eng |
 | **`for(` vs. `for (`** | `for(`: 77 / 56 / 35 / 80 % | in io und XFoil gemischt | wie `if(`: ohne Leerzeichen (`clang-format` setzt das so um) |
 | **`const`-Stellung** (`T const &` vs. `const T &`) | Referenzen: 83 / 80 / – / 71 %, Zeiger: 79 / 78 / – / 85 % | `T const &` dominiert, aber in app knapp unter 80 %; mitunter innerhalb einer Datei gemischt (`flow5-lib/api/foil.h:41` `Foil(const Foil *pFoil)` neben `:106` `Foil const *pSrcFoil`; `flow5-lib/objects3d/planeobjects/plane/planexfl.cpp:57`) | `T const &` / `T const *` (Mehrheit, Ausgangsbefund im Issue) |
-| **Include-Reihenfolge** | lib: std → Projekt 48 %, nur Projekt 41 %; app: Qt → Projekt 66 %; Blöcke alphabetisch sortiert: nur 37 / 41 / – / 25 % | eigener Header in `.cpp` an erster Stelle nur 41 / 65 / 0 / 8 % (lib meist: std-Header, dann eigener Header, dann andere – `foil.cpp:26-36`) | Gruppen std → Qt → Fremdbibliothek → Projekt, durch Leerzeile getrennt; **nicht** automatisch sortieren (`SortIncludes: Never`) |
+| **Include-Reihenfolge** | lib: std → Projekt 48 %, nur Projekt 41 %; app: Qt → Projekt 66 %; Blöcke alphabetisch sortiert: nur 37 / 41 / – / 25 % | eigener Header in `.cpp` an erster Stelle nur 40 / 65 / 0 / 8 % (lib meist: std-Header, dann eigener Header, dann andere – `foil.cpp:26-36`) | Gruppen std → Qt → Fremdbibliothek → Projekt, durch Leerzeile getrennt; **nicht** automatisch sortieren (`SortIncludes: Never`) |
 | **Zeilenlänge** | > 100 Zeichen: 3,4 / 2,5 / 0,6 / 2,1 % der Zeilen; > 150: 0,3 / 0,1 / 0,0 / 0,1 % | kein festes Limit, lange Signaturen und Doku-Kommentare bleiben einzeilig | kein hartes Limit (`ColumnLimit: 0`); ~120 Zeichen als Richtwert |
 | **Ausrichtung in Spalten** (Zuweisungsblöcke, Member-Kommentare, Deklarationen) | nicht gezählt, sichtbar in `foil.cpp:67-71`, `foil.h:61-73`, `objects2d.h:44-46` | punktuell, nicht systematisch | nicht erzwingen; vorhandene Ausrichtung in geänderten Blöcken beibehalten |
 | **Kommentare** | ganze Kommentarzeilen 32,7 / 33,7 / 123 / 15,1 je kLOC; auskommentierter Code 6,0 / 4,5 / 18,1 / 4,7 je kLOC | viel auskommentierter Code (`flow5-lib/api/foil.h:180-181`) | im Fork keinen auskommentierten Code hinzufügen (`coding-general.md`), Doxygen wie Upstream |
@@ -133,32 +133,35 @@ Diese Merkmale sind **nicht** verbindlich. Für neuen Code steht jeweils ein Vor
 
 | Bereich | Stil | Begründung |
 |---|---|---|
-| **Kern-Änderungen** in `flow5-lib`, `flow5-io-lib` (z. B. PR #14) | **Upstream-Stil strikt**, alle verbindlichen Regeln oben. Lokaler Stil der Datei vor Modulstil (bei Abweichungen wie `const T &` den Stil der umgebenden Zeilen übernehmen) | Upstream-PR-Fähigkeit, minimale Diffs. PR #14 erreicht im Dry-Run bereits 97,5 % strukturelle Übereinstimmung |
+| **Kern-Änderungen** in `flow5-lib`, `flow5-io-lib` (z. B. PR #14) | **Upstream-Stil strikt**, alle verbindlichen Regeln oben. Lokaler Stil der Datei vor Modulstil (bei Abweichungen wie `const T &` den Stil der umgebenden Zeilen übernehmen) | Upstream-PR-Fähigkeit, minimale Diffs. Die mit PR #14 gemergten Dateien `stabtimeresponse.h/.cpp` erreichen im Dry-Run 80,7 % bzw. 96,4 % strukturell |
 | **`XFoil-lib`** | lokaler Stil der umgebenden Zeilen | Fortran-Port, siehe oben |
 | **`flow5-app`** | Upstream-Stil plus Qt-Konventionen von oben (`onXxx`, `m_ppb…`, `SIGNAL/SLOT` wie in der Datei) | wie Kern |
 | **`API_examples/`** | Upstream-Stil | sind Teil des Upstream-Repos |
-| **Bindings** `python/src/bindings/` (PR #13/#15) | **offen – Entscheidung Stefan** (siehe unten) | liegen nur im Fork, gehen nicht upstream |
+| **Bindings** `python/src/bindings/` | **Upstream-Formatierung mit eigenen Ergänzungen** (entschieden: Variante B, siehe unten) | liegen nur im Fork, gehen nicht upstream |
 
-### Vorschlag für die Bindings (nicht entschieden)
+### Bindings: Entscheidung Variante B
 
-Die Bindings aus PR #15 (`python/src/bindings/core.cpp`, `plane.cpp`, `session.h`) weichen messbar vom Upstream-Stil ab:
-- kein GPL-Kopf
-- `if (` und `for (` zu 100 %
-- Namespace-Inhalt nicht eingerückt
-- `snake_case`-Member (`thick_surfaces`)
-- `constexpr`-Konstanten
-- `std::unique_ptr`
-- Exceptions (`throw std::runtime_error`), die nanobind in Python-Exceptions übersetzt
+**Entschieden von Stefan (2026-12-30):** Die Bindings in `python/src/bindings/` übernehmen die Upstream-Formatierung, dürfen aber an der Python-Grenze eigene C++-Mittel nutzen.
 
-Im Dry-Run bleiben deshalb nur **26,6 %** der Zeilen unverändert (Kern-Code aus PR #14: 82,0 % bzw. 97,5 % strukturell).
+**Gilt wie im Kern:**
+- Formatierung nach [`.clang-format`](../.clang-format): Allman, 4 Leerzeichen, eingerückter Namespace-Inhalt, `if(`/`for(`, `T *p`/`T &r`
+- Datei-Aufbau: GPL-Kopf, `#pragma once`
+- C++-Namen nach den Benennungsregeln oben: `m_`-Member, `p`-Zeiger, Getter ohne `get`
+- Python-seitige Namen (`nb::def("rerun_polar", …)`, Keyword-Argumente) bleiben `snake_case`, weil sie zur Python-API gehören.
 
-| Option | Inhalt | Für | Gegen |
-|---|---|---|---|
-| **A: Upstream-Stil auch für Bindings** | gleiche `.clang-format`, `m_`/`p`-Präfixe, GPL-Kopf; Python-seitige Namen (`nb::def("rerun_polar", …)`) bleiben `snake_case` | ein Stil im ganzen Repo, Code ließe sich später upstream anbieten | Exceptions und RAII sind für nanobind natürlicher; Umbau von PR #13/#15 |
-| **B: Upstream-Formatierung, eigene Ergänzungen** | Formatierung und Datei-Aufbau nach `.clang-format` (Allman, `if(`, `T const &`, GPL-Kopf), aber erlaubt: `constexpr`, `std::unique_ptr`/RAII, Exceptions an der Python-Grenze, anonyme Namespaces, `snake_case` für rein Python-seitige Hilfsstrukturen | gleiches Erscheinungsbild, idiomatische Bindings; die Abweichungen sind fachlich begründet (Python-Fehlerbehandlung, Lebensdauer über die Sprachgrenze) | zwei Regelsätze; die Bindings brauchen ein eigenes `.clang-format` oder Abschnittsregeln |
-| **C: eigener Stil für Bindings** | Bindings frei (heutiger Stand), nur der Kern strikt | kein Umbauaufwand | uneinheitliches Repo, `.clang-format` passt nicht auf die Bindings |
+**Zusätzlich erlaubt (abweichend vom Kern):**
+- `constexpr`-Konstanten statt `#define`
+- `std::unique_ptr`/RAII für Objekte, deren Lebensdauer über die Sprachgrenze reicht
+- Exceptions (`throw std::runtime_error` u. ä.) an der Python-Grenze, die nanobind in Python-Exceptions übersetzt. Aufrufe in den Kern behalten dessen Fehlerkonvention (`bool` + `logmsg`); die Bindings übersetzen sie in Exceptions.
+- anonyme Namespaces für dateilokale Hilfsfunktionen
+- `snake_case` für rein Python-seitige Hilfsstrukturen
 
-**Empfehlung: B.** Die Bindings gehen nicht upstream, also zählt dort vor allem Lesbarkeit neben dem Kern-Code. Fehlerbehandlung und Ownership an der Python-Grenze folgen aus nanobind, nicht aus Geschmack.
+**Begründung:** Die Bindings gehen nicht upstream, deshalb zählt dort vor allem, dass sie neben dem Kern-Code lesbar sind. Fehlerbehandlung und Ownership an der Python-Grenze ergeben sich aus nanobind, nicht aus Geschmack.
+
+**Bestand:** Die vorhandenen Bindings (10 Dateien, 2066 Zeilen) haben einen eigenen Stil: kein GPL-Kopf, `if (`, nicht eingerückter Namespace, `snake_case`-Member. Im Dry-Run bleiben nur **26,8 %** ihrer Zeilen unverändert. Sie werden **nicht** umformatiert.
+- Neue Binding-Dateien folgen den Regeln vollständig.
+- In bestehenden Binding-Dateien gelten die Regeln für neue und geänderte Zeilen (`tools/cpp-style/check_new_lines.sh`). Dabei entstehen bewusst gemischte Dateien.
+- Eine einmalige Umformatierung des Bestands wäre ein eigenes Issue. Für Upstream-Merges wäre sie unkritisch, weil die Bindings nur im Fork liegen.
 
 ---
 
@@ -184,14 +187,14 @@ tools/cpp-style/check_new_lines.sh [basis]     # ohne lokale Installation (git a
 
 Beide Befehle prüfen nur die Zeilen, die gegenüber der Basis neu oder geändert sind. `check_new_lines.sh` endet mit Exit 1, wenn es Vorschläge gibt, und schreibt nie Dateien. `clang-format` ist im Headless-Image enthalten (`tools/headless/Dockerfile`, Pakete `clang-tools-extra`, `git-clang-format`). `git clang-format` funktioniert im Container nicht, wenn das Repo ein Git-Worktree ist, weil die `.git`-Datei dann auf einen Pfad außerhalb des Mounts zeigt. Deshalb gibt es `check_new_lines.sh`.
 
-**Passgenauigkeit** (clang-format 21.1.8, Dry-Run über alle 939 Dateien; Details in [cpp-style-metrics.md](cpp-style-metrics.md)):
+**Passgenauigkeit** (clang-format 21.1.8, Dry-Run über alle 941 Dateien; Details in [cpp-style-metrics.md](cpp-style-metrics.md)):
 
 | Modul | unverändert | strukturell unverändert¹ |
 |---|---|---|
-| flow5-lib | 78,8 % | 97,5 % |
+| flow5-lib | 78,8 % | 97,4 % |
 | flow5-io-lib | 80,9 % | 97,6 % |
 | XFoil-lib | 69,4 % | 95,8 % |
-| flow5-app | 86,1 % | 99,0 % |
+| flow5-app | 86,2 % | 99,0 % |
 | **gesamt** | **83,0 %** | **98,3 %** |
 
 ¹ ohne Leerraum innerhalb der Zeile, also nur Einrückung, Zeilenumbrüche und Klammern.

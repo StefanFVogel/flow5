@@ -15,7 +15,7 @@ C++/Qt-Projekt (`flow5.pro`, Module `flow5-app`, `flow5-lib`, `flow5-io-lib`, `X
 
 ### C++-Stil
 
-- Neuer C++-Code folgt dem gemessenen Upstream-Stil: `docs/cpp-style.md` (Kern strikt; Bindings: siehe dort, offen).
+- Neuer C++-Code folgt dem gemessenen Upstream-Stil: `docs/cpp-style.md` (Kern strikt; Bindings `python/src/bindings/`: Upstream-Formatierung, zusätzlich `constexpr`, `unique_ptr`, Exceptions an der Python-Grenze – Variante B).
 - `.clang-format` **nur für neue/geänderte Zeilen** (`git clang-format` bzw. `tools/cpp-style/check_new_lines.sh`); bestehende Upstream-Dateien nie umformatieren.
 
 ### Dev-Standards
