@@ -125,12 +125,12 @@ T7, Elevon-Verstärkung 1 °/Einheit, AVL-Controls „pitch“ {+1,+1} und „ro
 
 ## Befunde außerhalb des Referenzfalls
 
-Gesammelt in **#9** (keine Änderung in diesem Issue – Upstream-Code bzw. XML, das nicht erweitert wird):
+Gesammelt in **#9** (keine Änderung in #3 – Upstream-Code bzw. XML, das nicht erweitert wird); Stand nach #9 je Punkt:
 
 1. ▶ **Behoben in #9:** Polar-XML auf `<Flap_settings>` umgestellt, Profile im Beispiel mit Scharnier (75 % Tiefe); das Log zeigt jetzt „rotating flap“ (Querruder ±5°, Höhenruder 3°). Vorher: **`PlaneRun4` rechnete ohne Klappen**, obwohl seine Polar-XML Klappenwinkel enthält: die Datei verwendet `<Flaps><main_wing_flap_1>…`, der Reader kennt nur `<Flap_settings>` (`xmlplanepolarreader.cpp:207`) und überspringt das Element stillschweigend; außerdem haben die Profile des Beispiels keine Scharniere. Im Log steht „Setting flap positions“ ohne eine einzige „rotating flap“-Zeile. Die in #3 ursprünglich notierten Tags `<Flaps>`/`<main_wing_flap_N>` stammen aus dieser Datei und sind **nicht** das Format des Readers.
 2. ▶ **Behoben in #9** (`PlaneTask::computePlane` übergibt T6: Winkel aus `angleRange(iw, k+1)`, T7: Verstärkung × Steuerwert; Beleg vorher: CD_viskos −10 % bei T6, −6 % bei T7 gegenüber T1 mit gleichen Ausschlägen). Vorher: **Viskos „on the fly“ übergab bei T6 und T7 nicht den tatsächlichen Klappenwinkel**: `computePlane()` reicht immer `flapCtrls(iw)` an `computeViscousDragOTF()` (`planetask.cpp:1440`) – bei T7 ist das die Verstärkung statt Verstärkung × Steuerwert, bei T6 werden die `CtrlRange`-Winkel nicht berücksichtigt. Nur Code-Befund, nicht im Lauf geprüft.
-3. **XML-Writer T6**: `Operating_range` und `Inertia_range` werden mit `%3.f` (0 Nachkommastellen) geschrieben (`xmlplanepolarwriter.cpp:216–232`) → z. B. Masse 0,85 kg wird als `1` exportiert.
-4. **Installierte Header**: `xmlplanepolarwriter.h` und 12 weitere XML-Reader/-Writer-Header inkludieren `<api/xflxmlwriter.h>` bzw. `<api/xflxmlreader.h>` – im Installationsverzeichnis liegen diese Header ohne `api/`-Unterordner; `build.sh` ergänzt daher `-I flow5-io-lib` für die Beispiele.
+3. **Behoben in #9** (Teil 3, `%g` wie die übrigen Zahlen-Elemente). Vorher: **XML-Writer T6**: `Operating_range` und `Inertia_range` werden mit `%3.f` (0 Nachkommastellen) geschrieben (`xmlplanepolarwriter.cpp:216–232`) → z. B. Masse 0,85 kg wird als `1` exportiert.
+4. **Dokumentiert in #9, kein Kern-Fix** (betrifft 13 Upstream-Header; Workarounds in `docs/headless-core.md`, Abschnitt „Installierte Header“). Befund: **Installierte Header**: `xmlplanepolarwriter.h` und 12 weitere XML-Reader/-Writer-Header inkludieren `<api/xflxmlwriter.h>` bzw. `<api/xflxmlreader.h>` – im Installationsverzeichnis liegen diese Header ohne `api/`-Unterordner; `build.sh` ergänzt daher `-I flow5-io-lib` für die Beispiele.
 5. Hinweis: `flow5-lib/objects3d/xml/` ist eine nicht gebaute Kopie der XML-Reader/-Writer (in keiner `.pro`/`CMakeLists` referenziert) – bei Änderungen an XML-Code nicht verwechseln.
 
 ## Folgerungen für die Python-API (#4, #5)
