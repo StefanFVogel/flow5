@@ -1437,7 +1437,19 @@ PlaneOpp* PlaneTask::computePlane(double ctrl, double alpha, double beta, double
                     traceStdLog("             Processing "+ pWing->name() +": " +
                                 std::format("{:d} surfaces", pWing->nSurfaces()) +
                                 EOLstr);
-                    bViscOK = computeViscousDragOTF(pWing, alpha, beta, QInf, m_pPlPolar, CoG, m_pPlPolar->flapCtrls(iw), m_SpanDistFF[iw], logmsg);
+
+                    // type 6 and 7: the flap angles depend on the control value
+                    AngleControl flapangles = m_pPlPolar->flapCtrls(iw);
+                    if(m_pPlPolar->isType6() || m_pPlPolar->isType7())
+                    {
+                        flapangles.resizeValues(pWing->nFlaps());
+                        for(int iFlap=0; iFlap<pWing->nFlaps(); iFlap++)
+                        {
+                            if(m_pPlPolar->isType6()) flapangles.setValue(iFlap, m_pPlPolar->angleRange(iw, iFlap+1).ctrlVal(ctrl));
+                            else                      flapangles.setValue(iFlap, m_pPlPolar->flapCtrls(iw).value(iFlap)*ctrl);
+                        }
+                    }
+                    bViscOK = computeViscousDragOTF(pWing, alpha, beta, QInf, m_pPlPolar, CoG, flapangles, m_SpanDistFF[iw], logmsg);
                     if(logmsg.length()!=0)
                     {
                         traceStdLog("                ...XFoil OTF failures:\n");
