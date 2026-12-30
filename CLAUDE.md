@@ -13,6 +13,11 @@ C++/Qt-Projekt (`flow5.pro`, Module `flow5-app`, `flow5-lib`, `flow5-io-lib`, `X
 - **XML-Schnittstelle: beibehalten, nicht erweitern.** Vorhandene Reader/Writer weiter nutzen; keine neuen XML-Elemente, keine Verlagerung der XML-Skript-Ausführung aus `flow5-app`. Neue Fähigkeiten nur über die Python-API.
 - Kern-Änderungen klein halten (Upstream `techwinder/flow5` bleibt mergebar). Headless-Build: `tools/headless/`, Analyse: `docs/headless-core.md`.
 
+### C++-Stil
+
+- Neuer C++-Code folgt dem gemessenen Upstream-Stil: `docs/cpp-style.md` (Kern strikt; Bindings `python/src/bindings/`: Upstream-Formatierung, zusätzlich `constexpr`, `unique_ptr`, Exceptions an der Python-Grenze – Variante B).
+- `.clang-format` **nur für neue/geänderte Zeilen** (`git clang-format` bzw. `tools/cpp-style/check_new_lines.sh`); bestehende Upstream-Dateien nie umformatieren.
+
 ### Dev-Standards
 
 - Eingebunden als Git-Submodule unter `standards/` (`StefanFVogel/dev-standards`, Branch `main`).
