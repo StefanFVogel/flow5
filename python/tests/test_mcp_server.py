@@ -8,7 +8,7 @@ from pathlib import Path
 import anyio
 import pytest
 from mcp.client import Client
-from mcp_types import CallToolResult
+from mcp_types import CallToolResult, TextResourceContents
 from test_analysis import LEFT, RIGHT, printed_tolerance
 from test_geometry import ELEVON_FOIL, NX_PANELS, ROOT_FOIL, build_flying_wing
 from test_plane_run import (
@@ -23,6 +23,7 @@ from test_plane_run import (
 )
 
 import flow5
+from flow5 import case
 from flow5.mcp_server import create_server
 from flow5.mcp_server.chunked_run import ChunkedRun
 from flow5.mcp_server.workspace import Workspace
@@ -30,6 +31,7 @@ from flow5.mcp_server.workspace import Workspace
 pytestmark = pytest.mark.anyio
 
 PLANE = "Flying wing"
+CASE_FOLDER = "case"
 T1_POLAR = "T1 elevons -5"
 T1_ID = f"{PLANE}/{T1_POLAR}"
 ELEVON_ANGLE = -5.0
@@ -100,6 +102,12 @@ async def call_error(client: Client, tool: str, **arguments: object) -> str:
 
 def text_of(result: CallToolResult) -> str:
     return "".join(block.text for block in result.content if block.type == "text")
+
+
+async def resource_text(client: Client, uri: str) -> str:
+    contents = (await client.read_resource(uri)).contents[0]
+    assert isinstance(contents, TextResourceContents)
+    return contents.text
 
 
 def summary_columns(summary: dict) -> dict[str, list]:
@@ -290,6 +298,52 @@ async def test_sweep_time_limit_stops_between_deflections(workspace: Workspace) 
         )
     assert sweep["incomplete"] == "timeout"
     assert sweep["deflections_run"] == ELEVON_ANGLES[:1] and sweep["skipped"] == ELEVON_ANGLES[1:]
+
+
+async def test_results_as_resources_and_exported_files(workspace: Workspace) -> None:
+    async with Client(create_server(workspace)) as client:
+        await call(client, "load_file", path=PROJECT)
+        run = await call(client, "run_polar", polar=T1_ID, values=FLYING_WING_ALPHAS)
+        csv_uri, json_uri = run["resources"]
+        csv_text = await resource_text(client, csv_uri)
+        document = json.loads(await resource_text(client, json_uri))
+        await call(client, "export", kind="result_csv", path="polar.csv", object_id=run["result_id"])
+        await call(client, "export", kind="plane_xml", path="plane.xml", object_id=PLANE)
+        await call(client, "export", kind="project", path="copy.fl5")
+        reloaded = await call(client, "load_file", path="copy.fl5")
+        refused = await call_error(client, "export", kind="project", path="../copy.fl5")
+
+    assert csv_uri == f"flow5://results/{run['result_id']}.csv"
+    assert csv_text.splitlines()[0].startswith("alpha,") and len(csv_text.splitlines()) == len(FLYING_WING_ALPHAS) + 1
+    assert [row["alpha"] for row in document["rows"]] == FLYING_WING_ALPHAS
+    assert (workspace.root / "polar.csv").read_text(encoding="utf-8") == csv_text
+    assert (workspace.root / "plane.xml").is_file() and (workspace.root / f"{ELEVON_FOIL}.dat").is_file()
+    assert reloaded["polars"] == [T1_ID] and "outside the workspace" in refused
+
+
+async def test_plane_exported_as_case_with_its_polars_and_foils(workspace: Workspace) -> None:
+    (workspace.root / CASE_FOLDER).mkdir()
+    async with Client(create_server(workspace)) as client:
+        await call(client, "load_file", path=PROJECT)
+        await call(client, "export", kind="case", path=f"{CASE_FOLDER}/plane.json", object_id=PLANE)
+
+    exported = case.load_case(workspace.root / CASE_FOLDER / "plane.json")
+    assert exported.plane is not None and exported.plane.name == PLANE
+    assert [polar.name for polar in exported.polars] == [T1_POLAR]
+    assert {foil.name for foil in exported.foils} == {ROOT_FOIL, ELEVON_FOIL}
+
+
+async def test_plane_export_refuses_foil_files_linked_out_of_the_workspace(workspace: Workspace) -> None:
+    outside = workspace.root.parent / "outside.dat"
+    outside.write_text("keep", encoding="utf-8")
+    (workspace.root / f"{ROOT_FOIL}.dat").symlink_to(outside)
+    async with Client(create_server(workspace)) as client:
+        await call(client, "load_file", path=PROJECT)
+        refused = await call_error(client, "export", kind="plane_xml", path="plane.xml", object_id=PLANE)
+        wrong_suffix = await call_error(client, "export", kind="project", path="copy.xml")
+
+    assert "outside the workspace" in refused and outside.read_text(encoding="utf-8") == "keep"
+    assert not (workspace.root / "plane.xml").exists() and ".fl5" in wrong_suffix
 
 
 class SilentContext:

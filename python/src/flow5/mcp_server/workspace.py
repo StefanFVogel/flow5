@@ -34,6 +34,17 @@ class Workspace:
             raise ValueError(f"no such file {path!r} in the workspace {self.root}")
         return resolved
 
+    def new_file(self, path: str) -> Path:
+        """A file to write inside the workspace; its folder must exist, an existing file is overwritten.
+
+        Raises:
+            ValueError: If the path is outside the workspace, is a folder, or its folder does not exist.
+        """
+        resolved = self._inside(path)
+        if resolved.is_dir() or not resolved.parent.is_dir():
+            raise ValueError(f"cannot write {path!r}: give a file name in an existing folder of {self.root}")
+        return resolved
+
     def _inside(self, path: str) -> Path:
         resolved = (self.root / path).resolve()
         if not resolved.is_relative_to(self.root):

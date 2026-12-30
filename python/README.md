@@ -149,6 +149,8 @@ serialize.summarize(serialize.sweep_table(sweep, names), ["deflection", "cl", "c
 
 Der Sweep rechnet je Ausschlag eine eigene Polare (Name `"<Präfix> <Winkel>"`); jede Klappe steht auf ihrem Polar-Wert + Verstärkung × Winkel. Fehler eines späteren Ausschlags landen in `FlapSweep.failed`, ein Fehler beim ersten Ausschlag (z. B. unbekannte Klappe, Polarname vergeben) wird geworfen; für einen zweiten Sweep auf demselben Flugzeug ein anderes `name_prefix` wählen. `serialize` arbeitet auf Kopien (Tabellen und Dicts): `results_to_dict`/`results_to_csv` für `flow5.run`, `flight_state_to_dict` (Eigenwerte als `[re, im]`), `time_response_to_dict`, `summarize` für eine kompakte Tabelle (gleichmäßig ausgedünnte Zeilen, gerundet, Wertebereiche).
 
+MCP-Server (#7) über dieser API für Agenten wie Claude Code: `pip install "./python[mcp]"`, Start mit `flow5-mcp` bzw. im Container mit `tools/headless/mcp_server.sh` (`.mcp.json`); Installation, Konfiguration und Tools in `docs/mcp-server.md`.
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.
