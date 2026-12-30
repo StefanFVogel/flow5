@@ -4,7 +4,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
-from test_plane_run import DATA, make_planerun4_case
+from test_plane_run import DATA
 
 import flow5
 from flow5 import case as fcase
@@ -117,13 +117,6 @@ def test_planes_from_xml_export_their_polar(tmp_path: Path) -> None:
 
     assert exported.foils == case.foils
     assert exported.polars[0].type == "fixed_speed" and exported.polars[0].velocity == 15.0  # type: ignore[union-attr]
-
-
-def test_planes_with_a_fuselage_have_no_case() -> None:
-    plane, _ = make_planerun4_case()
-
-    with pytest.raises(fcase.CaseError, match="^plane: plane '.*' has a fuselage"):
-        case_export.case_from_plane(plane)
 
 
 def test_unknown_foils_need_a_folder() -> None:

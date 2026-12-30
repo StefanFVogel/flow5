@@ -53,6 +53,19 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(stream))
 
 
+def assert_matches_planerun4_reference(polar: flow5.PlanePolar) -> None:
+    """All polar columns equal the C++ PlaneRun4 output within its 5 printed significant digits."""
+    reference = read_csv(REFERENCE / "planerun4_polar.csv")
+    data = polar.data()
+    assert polar.size == len(reference)
+    assert set(data) == set(reference[0])
+    for column in reference[0]:
+        expected = np.array([float(row[column]) for row in reference])
+        tolerance = np.array([significant_digit_tolerance(row[column]) for row in reference])
+        deviation = np.abs(data[column] - expected)
+        assert np.all(deviation <= tolerance), f"{column}: max deviation {deviation.max():.3g}"
+
+
 def make_planerun4_case() -> tuple[flow5.Plane, flow5.PlanePolar]:
     """Foils, plane with conforming fuselage mesh and inviscid T1 polar as in PlaneRun4."""
     for name, digits in PLANERUN4_FOILS.items():
@@ -81,17 +94,9 @@ def flying_wing_polar(plane: flow5.Plane, name: str) -> flow5.PlanePolar:
 def test_planerun4_polar_matches_cpp_example() -> None:
     plane, polar = make_planerun4_case()
     opps = flow5.run_plane(plane, polar, PLANERUN4_ALPHAS, max_threads=MAX_THREADS)
-    reference = read_csv(REFERENCE / "planerun4_polar.csv")
-    data = polar.data()
 
     assert [opp.alpha for opp in opps] == PLANERUN4_ALPHAS
-    assert polar.size == len(reference)
-    assert set(data) == set(reference[0])
-    for column in reference[0]:
-        expected = np.array([float(row[column]) for row in reference])
-        tolerance = np.array([significant_digit_tolerance(row[column]) for row in reference])
-        deviation = np.abs(data[column] - expected)
-        assert np.all(deviation <= tolerance), f"{column}: max deviation {deviation.max():.3g}"
+    assert_matches_planerun4_reference(polar)
 
 
 def test_flying_wing_matches_cpp_reference_geometry() -> None:

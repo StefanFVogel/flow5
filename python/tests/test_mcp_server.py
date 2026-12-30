@@ -15,6 +15,8 @@ from mcp.client import Client
 from mcp.shared.exceptions import MCPError
 from mcp_types import BlobResourceContents, CallToolResult, ImageContent, TextResourceContents
 from test_analysis import LEFT, RIGHT, printed_tolerance
+from test_fuse_build import PLANERUN4_FUSE
+from test_fuse_case import planerun4_fuse_data
 from test_geometry import ELEVON_FOIL, NX_PANELS, ROOT_FOIL, build_flying_wing
 from test_plane_run import (
     ELEVON_ANGLES,
@@ -166,6 +168,19 @@ async def test_tools_are_described(workspace: Workspace) -> None:
     names = {tool.name for tool in tools}
     assert {"create_foil", "build_plane", "sweep_flaps", "trim", "time_response", "get_results"} <= names
     assert all(tool.description for tool in tools)
+
+
+async def test_build_plane_takes_a_nurbs_fuselage(workspace: Workspace) -> None:
+    """#22: the plane case of build_plane carries an optional fuselage; its mass adds to the plane."""
+    fuse = planerun4_fuse_data()
+    wing_mass = 0.40
+    async with Client(create_server(workspace)) as client:
+        for foil in FOILS:
+            await call(client, "create_foil", foil=foil)
+        plane = await call(client, "build_plane", plane={"name": PLANE, "wings": [WING], "fuse": fuse})
+
+    assert WING["structural_mass"] == wing_mass
+    assert plane["mass_kg"] == pytest.approx(wing_mass + PLANERUN4_FUSE.structural_mass)
 
 
 async def test_reference_case_without_files(workspace: Workspace) -> None:

@@ -108,7 +108,7 @@ Stand Teil-PR 5. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Gru
 | Flugzeug (`planeedit`, `wingedit`) | Flügel, Sektionen, Verteilungen, Höhen-/Seitenleitwerk, Massen | ✓ | `WingSpec`, `Section`, `PointMass`, `build_plane` (E1) |
 | | Klappen (aus Profil-Scharnieren) | ✓ | `Plane.flaps` (E3) |
 | | Verschieben/Drehen/Skalieren | ◐ | deklarativ: geänderte Beschreibung neu bauen; `WingSpec.position`, `rx`, `ry` |
-| Rumpf (`fuseedit`) | NURBS-Rumpf | ✓ | `FuseSpec`, `Frame`, `build_plane(fuse=…)` (#22), außerdem aus Flugzeug-XML oder `.fl5`; Rumpf-Mesh `Plane.mesh_fuse`. FlatFace-/Sections-Rümpfe nicht gebunden |
+| Rumpf (`fuseedit`) | NURBS-Rumpf | ✓ | `FuseSpec`, `Frame`, `build_plane(fuse=…)`, im Fall `plane.fuse` samt Rück-Export (#22; CLI/MCP mit Standardnetz), außerdem aus Flugzeug-XML oder `.fl5`; Rumpf-Mesh `Plane.mesh_fuse`. FlatFace-/Sections-Rümpfe nicht gebunden |
 | | STL-/OCC-Rumpf, STL-Flugzeug | – | Import über `flow5-io-lib` vorhanden, aber ohne Handle-Modell; `load_project` überspringt STL-Flugzeuge |
 | 3D-Analyse (`xplane`) | Polaren T1–T8 | ✓ | eine Klasse je Typ (E2), `create_polar`, `run`, `run_points` |
 | | Methoden VLM1/VLM2/Quads/Tri-linear/Tri-uniform, viskos, Bodeneffekt, Referenzmaße, Trägheit | ✓ | `PlanePolarSpec` |
