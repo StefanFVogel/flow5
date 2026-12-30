@@ -1,0 +1,31 @@
+# Flying wing of API_examples/FlyingWingFlaps as a flow5 case description:
+# swept wing, elevons (TE flap at 75 % chord) on the outer panels, payload mass.
+foils:
+  - name: NACA 0010
+    naca: "0010"
+    panels: 200
+    repanel: {panels: 150, bunching: 0.7}
+  - name: NACA 0010 elevon
+    naca: "0010"
+    panels: 200
+    repanel: {panels: 150, bunching: 0.7}
+    te_flap_hinge: {x_hinge: 0.75}
+plane:
+  name: Flying wing
+  wings:
+    - name: Main wing
+      structural_mass: 0.40
+      sections:
+        - {y: 0.00, chord: 0.30, foil: NACA 0010, ny: 7}
+        - {y: 0.40, chord: 0.24, offset: 0.18, twist: -1.0, foil: NACA 0010 elevon, ny: 13}
+        - {y: 1.00, chord: 0.15, offset: 0.45, twist: -4.0, foil: NACA 0010 elevon, ny: 13}
+  point_masses:
+    - {mass: 0.45, position: [0.21, 0.0, 0.0], tag: Payload}
+mixes:
+  - name: pitch
+    gains: {Main wing_flap_1: 1.0, Main wing_flap_2: 1.0}
+  - name: roll
+    gains: {Main wing_flap_1: 1.0, Main wing_flap_2: -1.0}
+polars:
+  - {name: T1, type: fixed_speed, velocity: 15.0}
+  - {name: T7, type: stability, flap_gains: pitch, controls: [pitch, roll]}
