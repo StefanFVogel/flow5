@@ -119,6 +119,19 @@ t1.to_xml("t1.xml")                               # Polar-Definition wie der XML
 
 Das `.fl5`-Format ist das der GUI. Nach dem Laden werden alle Flugzeuge mit derselben Mesh-Art vernetzt (`thick_surfaces` wie bei `Plane.from_xml`); laufen können nur die Polaren dieser Art. Flugzeuge aus STL-Dateien und externe Polaren bekommen kein Handle. Scheitert das Laden, ist die Datenbank leer; abgeschnittene Dateien erkennt der Kern-Reader nicht immer. `Plane.to_xml` schreibt zusätzlich jedes Profil als `<Profilname>.dat` neben das XML (überschreibt vorhandene Dateien; Profilnamen mit Pfadtrennern werden abgelehnt, jede Datei wird nach dem Schreiben geprüft); Scharniere stehen in keiner der beiden Dateien, nur im `.fl5`. Der Kern-Roundtrip ist nicht bitgleich: Im Referenzfall weichen Neuberechnungen nach dem Laden relativ um etwa 1,5e-6 (CL) bzw. 7e-5 (α_trim) ab; gespeicherte Ergebnisse bleiben unverändert. Ein Notebook, das FlyingWingFlaps vollständig in Python nachbaut, liegt unter `examples/flying_wing_flaps.ipynb`.
 
+Fallbeschreibung (#6, gemeinsame Basis von CLI und MCP-Server #7). Ein Fall ist reine JSON/YAML-Datenstruktur, die Schlüssel sind die Feldnamen der Python-API (`Section`, `WingSpec`, `FixedSpeedPolar`, …); Profile mit Scharnier (`te_flap_hinge`), Flugzeug aus Flügeln oder vorhandenem Plane-XML, Mischungen und Polaren (`type`: `fixed_speed`, `fixed_lift`, `glide`, `fixed_alpha`, `sideslip`, `control`, `stability`, `operating_points` oder `xml`). Beispiel: `tests/data/flying_wing_case.yaml`.
+
+```python
+from flow5 import case
+c = case.load_case("flying_wing_case.yaml")         # YAML braucht pip install flow5[yaml]; JSON ohne Zusatz
+objects = case.build_case(c)                        # Profile -> Flugzeug -> Polaren; Fehler als CaseError mit Feldpfad
+flow5.run(objects.plane, objects.polars["T1"], [0.0, 2.0, 4.0])
+spec = case.polar_spec(case.find_polar(c, "T7"), c.mixes)   # Beschreibung der Python-API, z. B. StabilityPolar
+case.save_case(c, "kopie.json")                     # Vorgabewerte werden weggelassen
+```
+
+Die Case-Klassen sind eingefrorene stdlib-Dataclasses; `pydantic.TypeAdapter(case.Case)` erzeugt daraus ein JSON-Schema (unbekannte Felder verboten, `type` Pflicht) und validiert gültige Fälle wie `case.case_from_dict`. `case_from_dict` ist strenger (keine Zahlen als Strings) und meldet jeden Fehler mit Feldpfad, z. B. `plane.wings[0].sections[2].foil: unknown foil 'X', known: …`. `load_case` macht relative `dat`/`xml`-Pfade absolut (bezogen auf den Ordner der Fall-Datei), gespeicherte Fälle bleiben so von jedem Ort aus ladbar. YAML 1.1: NACA-Bezeichnungen mit führender Null als String schreiben (`naca: "0012"`, sonst oktal), Exponenten mit Punkt und Vorzeichen (`1.5e-5`, nicht `1e-5`).
+
 ## Bauen (Linux, Build-Variante A)
 
 Die Extension wird gegen die **vorab gebauten** Kern-Libraries gelinkt (qmake, unveränderte Upstream-Projektdateien). `FLOW5_PREFIX` zeigt auf deren Install-Präfix.
