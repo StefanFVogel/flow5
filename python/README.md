@@ -2,7 +2,7 @@
 
 Python-Bindings (nanobind) direkt auf den C++-Kern von flow5. Issue #4, Teil von Epic #1.
 
-**Stand:** Profile (NACA, `.dat`, Umpanelung, Hinterkanten-Klappe), Typ-1-Profilpolaren und XFoil-Analyse; Flugzeuge und Flugzeug-Polaren aus XML (vorhandene Reader), konformes Rumpf-Mesh (Gmsh), Klappenwinkel und `PlaneTask` für Typ-1-Flugzeugpolaren. Einheiten: SI (Kern-Default), Winkel in Grad.
+**Stand:** Profile (NACA, `.dat`, Umpanelung, Hinterkanten-Klappe), Profilpolaren T1–T4/T6 mit α-, CL-, Re- und Klappenwinkel-Sequenz (XFoil); Flugzeuge und Flugzeug-Polaren aus XML (vorhandene Reader), konformes Rumpf-Mesh (Gmsh), Klappenwinkel und `PlaneTask` für Typ-1-Flugzeugpolaren. Einheiten: SI (Kern-Default), Winkel in Grad.
 
 ```python
 import flow5
@@ -39,6 +39,28 @@ plane.flaps        # [<flow5.Flap 'Main wing_flap_1' (left)>, <flow5.Flap 'Main 
 ```
 
 Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`. Rümpfe gibt es nur über XML (`Plane.from_xml`); ein Rumpf-Baukasten ist ein Folge-Issue (Entscheidung E7, `docs/python-api.md`).
+
+Profilpolaren aller 2D-Typen (#5, Präfix `Foil…` neben den Flugzeugpolaren, eine Klasse je Typ). `create_foil_polar(foil, spec, name)` legt die Polare an, `run_foil(polar, ranges)` rechnet mit XFoil:
+
+```python
+foil = flow5.Foil.naca(2410, panels=200, name="NACA 2410 flap")
+foil.set_te_flap(0.75)                                       # Scharnier: Voraussetzung für Klappenwinkel und T6
+t1 = flow5.create_foil_polar(foil, flow5.FoilFixedSpeedPolar(reynolds=2e5, flap_angle=5.0), "T1 flap 5")
+flow5.run_foil(t1, [(0.3, 0.9, 0.2)], cl_sequence=True)      # CL-Sequenz statt α (T1–T3)
+t6 = flow5.create_foil_polar(foil, flow5.FoilControlPolar(reynolds=2e5, alpha=2.0), "T6")
+results = flow5.run_foil(t6, [(-4.0, 4.0, 2.0)])             # läuft über den Klappenwinkel
+results.table["control"], results.table["cl"]                # alle Punkte der Polare; results.log
+```
+
+| Klasse | Typ | Fest | Laufvariable |
+|---|---|---|---|
+| `FoilFixedSpeedPolar(reynolds)` | T1 | Re, Mach | α oder CL |
+| `FoilFixedLiftPolar(reynolds)` | T2 | Re·√CL, Mach·√CL (Werte bei CL = 1) | α oder CL |
+| `FoilRubberChordPolar(reynolds)` | T3 | Re·CL (Wert bei CL = 1), Mach | α oder CL |
+| `FoilFixedAlphaPolar(alpha)` | T4 | α, Mach | Re |
+| `FoilControlPolar(reynolds, alpha)` | T6 | Re, α | Klappenwinkel |
+
+Gemeinsam: `mach`, `ncrit`, `xtr_top`, `xtr_bot`; T1–T4 zusätzlich `flap_angle` (Hinterkanten-Klappe, Grad, + = Hinterkante nach unten). `Polar.fixed_speed` und `run_xfoil` bleiben als Kern-Funktionen erhalten.
 
 Polaren aller Typen ohne XML (#5, eine Klasse je Typ). Klappen werden über ihren Kern-Namen (`plane.flaps`) oder als `(flügel, index)` angegeben:
 
@@ -120,7 +142,8 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 
 - `.dat` nur im Selig-Format; Lednicer-Dateien liest der Kern-Reader falsch (Zählzeile wird als Koordinate gelesen). Im Uhrzeigersinn notierte Dateien dreht der Kern nicht um (Orientierungsprüfung in `foil::readFoilFile` läuft vor `setBaseNodes`) – Upstream-Bug, hier nicht geändert.
 - Höchstens 300 Knoten pro Profil (XFoil `IQX-2`); größere `.dat`-Dateien werden abgelehnt.
-- Höchstens 1000 Anstellwinkel pro `run_xfoil`; `step` wird wie im Kern als Betrag verwendet.
+- Höchstens 1000 Punkte pro `run_xfoil`/`run_foil`, bei T6 höchstens 100 Klappenwinkel pro Bereich (der Kern bricht sonst still ab); `step` wird wie im Kern als Betrag verwendet. Bei T4 ist die Re-Schrittweite mindestens 1. Nicht konvergierte Punkte fehlen in der Polare; der Kern bricht einen Lauf außerdem still ab, wenn XFoil die Einstellungen ablehnt (z. B. lokale Machzahl > 1 bei T2). `run_foil` warnt in beiden Fällen mit `MissingPointsWarning` (Details in `FoilResults.log`). `FoilResults.table` enthält alle Punkte der Polare, auch aus früheren Läufen.
+- Bei T1–T3 speichert der Kern den Klappenwinkel der Punkte als `control` = 0 (#27); die Rechnung nutzt den Winkel. Er steht in `polar.flap_angle`.
 - Rümpfe nur aus XML. Höchstens 200 Punkte pro Lauf, Werte der Laufvariablen mindestens 1e-3 auseinander.
 - T6 dreht das Mesh um α, der Nachlauf bleibt in x-Richtung (`PlaneTask::T6Loop`). Bei α ≠ 0 weicht T6 daher etwas von T1 ab (Referenzfall: 0,3 % in CL bei α = 6°); bei α = 0 sind beide gleich.
 - Interpolierter viskoser Widerstand ignoriert Klappenausschläge (#9); `create_polar` warnt dann. Bei T6 und T7 übergibt der Kern auch dem „on the fly“ berechneten viskosen Widerstand die gespeicherten Klappenwerte (bei T7 die Verstärkungen, bei T6 null) statt der tatsächlichen Ausschläge (`PlaneTask`, #9); `create_polar` warnt auch dann. Das Mesh (dünn/dick) wird bei `Plane.from_xml(thick_surfaces=…)` festgelegt und muss zur Polare passen.
@@ -129,7 +152,7 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 
 ## Tests
 
-`tests/test_analysis.py` erzeugt alle Polartypen ohne XML. Für FlyingWingFlaps gilt: T1-Sweep und T7-Trimmtabelle (α_trim, V_trim, CL, Mde/Lde für „pitch“ und „roll“) liegen innerhalb der Rundung der C++-Ausgabe (`reference/flying_wing_t7.csv`). T2–T6 und T8 werden gegeneinander geprüft: Gleichgewicht, gleiche Beiwerte bei gleichem α, Antisymmetrie in β, T6-Bereichsenden = T1. `tests/test_flight_state.py` prüft den Trimmpunkt bei δ = −3° gegen die C++-Ausgabe (α, V, alle 8 Eigenwerte) und die Trimm-Inverse für alle drei Ziele. Die Zeitantworten werden gegen unabhängige NumPy-Rechnungen geprüft: Zwangsantwort und Überlagerung gegen RK4 mit allen Eingaben zugleich, Anfangs- und Modalantwort gegen die Eigenlösung, Modenposition per Differenzenquotient gegen den Modalzustand. `tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
+`tests/test_analysis.py` erzeugt alle Polartypen ohne XML. Für FlyingWingFlaps gilt: T1-Sweep und T7-Trimmtabelle (α_trim, V_trim, CL, Mde/Lde für „pitch“ und „roll“) liegen innerhalb der Rundung der C++-Ausgabe (`reference/flying_wing_t7.csv`). T2–T6 und T8 werden gegeneinander geprüft: Gleichgewicht, gleiche Beiwerte bei gleichem α, Antisymmetrie in β, T6-Bereichsenden = T1. `tests/test_flight_state.py` prüft den Trimmpunkt bei δ = −3° gegen die C++-Ausgabe (α, V, alle 8 Eigenwerte) und die Trimm-Inverse für alle drei Ziele. Die Zeitantworten werden gegen unabhängige NumPy-Rechnungen geprüft: Zwangsantwort und Überlagerung gegen RK4 mit allen Eingaben zugleich, Anfangs- und Modalantwort gegen die Eigenlösung, Modenposition per Differenzenquotient gegen den Modalzustand. `tests/test_geometry.py` baut den FlyingWingFlaps-Nurflügel in Python (ohne XML) und prüft: gleiche Geometrie wie die XML-Variante, bitgleiche Polare, Klappen-Sweep innerhalb der Rundung der C++-Ausgabe. `tests/test_xfoil_run.py` portiert `API_examples/XFoilRun`, `tests/test_foil_polars.py` prüft alle Profilpolaren-Typen (T1 mit Klappe, T1 mit CL-Sequenz, T2, T3, T4, T6) gegen `API_examples/XFoilPolarTypes` (α, Re, Steuerwert, CL, CD, Cm, Scharniermoment; 9 signifikante Stellen), `tests/test_plane_run.py` portiert `API_examples/PlaneRun4` (alle 57 Spalten der Polare) und den Klappen-Sweep aus `API_examples/FlyingWingFlaps` (#3, PR #10): gleiche Geometrie als `tests/data/flying_wing_elevons.xml`, CL, Cm und beide Scharniermomente für δ = −10…+10°. Referenzen sind die Ausgaben der C++-Beispiele; neu erzeugen mit:
 
 ```bash
 tools/headless/run.sh tools/headless/run_examples.sh XFoilRun
@@ -138,6 +161,8 @@ awk '/^alpha,CL,CD/{p=1} p&&NF==0{exit} p' build-headless/logs/XFoilRun.log \
 tools/headless/run.sh tools/headless/build.sh PlaneRun4 && tools/headless/run.sh tools/headless/run_examples.sh PlaneRun4
 awk '/^ Ctrl +,/{p=1} p&&NF==0{exit} p' build-headless/logs/PlaneRun4.log \
     | sed 's/ *, */,/g; s/^ *//; s/,$//' > python/tests/reference/planerun4_polar.csv
+tools/headless/run.sh tools/headless/build.sh XFoilPolarTypes && tools/headless/run.sh tools/headless/run_examples.sh XFoilPolarTypes
+awk '/^polar,alpha,Re/{p=1} p&&NF==0{exit} p' build-headless/logs/XFoilPolarTypes.log > python/tests/reference/xfoil_polar_types.csv
 # flying_wing_elevons_t1.csv: Tabelle "Type 1 polars" aus dem Log von FlyingWingFlaps (Branch von #3)
 ```
 
