@@ -15,6 +15,7 @@ from flow5.analysis import FlapKey, PlaneResults
 from flow5.case import MixCase, sweep_spec
 from flow5.flap_sweep import FlapSweep
 from flow5.mcp_server.chunked_run import ChunkedRun, StepCallback, chunks
+from flow5.mcp_server.result_documents import result_uris
 from flow5.mcp_server.session import Flow5Session, StoredResult, polar_id_of
 from flow5.mcp_server.trim_search import REFINE_LEVELS, REFINE_STEPS, TrimScan
 from flow5.serialize import (
@@ -293,6 +294,7 @@ def _result_header(stored: StoredResult) -> dict[str, object]:
         "rows": stored.row_count,
         "incomplete": stored.incomplete,
         "columns": list(stored.table),
+        "resources": result_uris(stored.result_id),
     }
 
 

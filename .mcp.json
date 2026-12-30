@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "flow5": {
+      "command": "tools/headless/mcp_server.sh",
+      "args": []
+    }
+  }
+}
