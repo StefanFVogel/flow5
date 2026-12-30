@@ -37,18 +37,31 @@ from flow5.analysis import (
     run,
     run_points,
 )
+from flow5.flight_state import (
+    Alpha,
+    FlightState,
+    Lift,
+    TimeResponse,
+    TrimSolver,
+    Velocity,
+    trimmed_state,
+    trim,
+)
 from flow5.geometry import PanelDistribution, PointMass, Section, WingSpec, WingType, build_plane
 
 __all__ = [
+    "Alpha",
     "AnalysisMethod",
     "ControlPolar",
     "FixedAlphaPolar",
     "FixedLiftPolar",
     "FixedSpeedPolar",
     "Flap",
+    "FlightState",
     "Foil",
     "GlidePolar",
     "Inertia",
+    "Lift",
     "MissingPointsWarning",
     "Mix",
     "OperatingPointsPolar",
@@ -64,6 +77,9 @@ __all__ = [
     "SideslipPolar",
     "StabilityPolar",
     "StabilityResult",
+    "TimeResponse",
+    "TrimSolver",
+    "Velocity",
     "ViscousDrag",
     "WingSpec",
     "WingType",
@@ -76,6 +92,8 @@ __all__ = [
     "run_plane",
     "run_points",
     "run_xfoil",
+    "trim",
+    "trimmed_state",
 ]
 
 logger = logging.getLogger(__name__)

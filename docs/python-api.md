@@ -2,7 +2,7 @@
 
 Teil von Epic #1, baut auf #4 (`flow5._core`, PRs #13/#15), #3 (`docs/flaps.md`, Referenzfall `FlyingWingFlaps`) und #8 (`docs/time-response.md`) auf.
 
-**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet.
+**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse), Teil-PR 3 (Trimmung, Zeitantwort). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet. Trimmung und Zeitantwort: `trim(plane, t7, target, bracket)` statt `trim(t7, …)`, mehrere Controls als `forced_response(controls={name: verlauf}, …)`; statt eines `StabilityPoint`-Handles kopiert das Ergebnis die Daten des Punkts, die Zeitantwort baut daraus einen Kern-`PlaneOpp` neu auf.
 
 ## Ziele und Rahmen
 
@@ -69,27 +69,26 @@ res = f5.run(plane, t7, [-6, -4, -2, 0])           # -> PlaneResults (NumPy, opt
 res.table["alpha"], res.points[0].stability.derivatives["Cma"], res.points[0].stability.eigenvalues
 
 # --- Flugzustand & Trimmung (E4) ----------------------------------------
-state = f5.trim(t7, target=f5.Velocity(9.0), control_bracket=(-8.0, 0.0))
+state = f5.trim(plane, t7, target=f5.Velocity(9.0), bracket=(-6.0, 0.0))
 state.control, state.alpha, state.velocity, state.flaps   # Klappenwinkel je Klappe [°]
 
 # --- Zeitantwort (E6) -----------------------------------------------------
-resp = state.forced_response(control="pitch", history=[(0, 0), (0.2, 1), (0.8, 1), (1.0, 0)],
-                             dt=0.01, duration=10.0, longitudinal=True)
-resp.time, resp.u, resp.w, resp.q, resp.theta              # SI / rad
+resp = state.forced_response({"pitch": [(0, 0), (0.2, 1), (0.8, 1), (1.0, 0)]}, duration=10.0, dt=0.01)
+resp.time, resp["u"], resp["w"], resp["q"], resp["theta"]  # SI / rad
 ```
 
 ## Trimm-Inverse (fehlt im Kern, #3)
 
 - Der Kern löst je Steuerwert *c* (T7): α_trim(c) mit Cm = 0, V_trim(c) aus Gewicht = Auftrieb; Klappe = Verstärkung × *c*.
-- Python sucht *c* so, dass eine Zielgröße erreicht wird: `g(c) = V_trim(c) − V_ziel` (bzw. CL oder α). Verfahren: **Brent auf T7-Einzelpunkten**, Startintervall vom Aufrufer oder aus einem groben T7-Sweep. Jeder Funktionswert ist ein echter Kern-Lauf, das Ergebnis also „identisch zum Kern“ bis auf die Toleranz der Nullstelle (Vorschlag 1e-3 °).
+- Python sucht *c* so, dass eine Zielgröße erreicht wird: `g(c) = V_trim(c) − V_ziel` (bzw. CL oder α). Verfahren: **Regula falsi (Illinois) auf T7-Einzelpunkten** im Intervall des Aufrufers (Vorzeichenwechsel nötig; ohne SciPy-Abhängigkeit). Jeder Funktionswert ist ein echter Kern-Lauf, das Ergebnis also „identisch zum Kern“ bis auf die Toleranz der Nullstelle (1e-3 im Steuerwert).
 - Punkte ohne Trimmlösung (Kern: „Unsuccessful attempt to trim“, beim Nurflügel für δ > 0) liefern keinen Funktionswert → klare Fehlermeldung mit dem gültigen Bereich.
 - Variante „Cm = 0 bei festem α und fester V“ über T1-Läufe (Nullstelle in δ) ist ebenso möglich (E4).
 
 ## Zeitantwort (#8)
 
 - Bindings für `stability::forcedResponse/initialConditionResponse/modalResponse/modePosition` am T7-Ergebnispunkt.
-- Der Kern rechnet **ein AVL-Control pro Lauf** (Entscheidung zu #8). Mehrere Controls gleichzeitig: Das System dy/dt = A·y + B·u ist linear und RK4 ist eine lineare Abbildung in (y, u) → die **Summe der Einzelantworten ist (bis auf Rundung) gleich der Antwort auf alle Eingaben zugleich**. Umsetzung nur nach Rückfrage (E6).
-- Der Ergebnispunkt muss für die Zeitantwort im Speicher bleiben (heute werden `PlaneOpp`s nach `run_plane` gelöscht) → neues Handle `StabilityPoint` (Polar + Steuerwert), Freigabe mit der Polare bzw. `reset()`.
+- Der Kern rechnet **ein AVL-Control pro Lauf** (Entscheidung zu #8). Mehrere Controls gleichzeitig: Das System dy/dt = A·y + B·u ist linear und RK4 ist eine lineare Abbildung in (y, u) → die **Summe der Einzelantworten ist (bis auf Rundung) gleich der Antwort auf alle Eingaben zugleich**. Umgesetzt (E6): `FlightState.forced_response` rechnet je Control einen Kern-Lauf und summiert; Test gegen RK4 mit allen Eingaben zugleich.
+- Die Kern-Funktionen lesen vom Punkt nur Polartyp, V, die Zustandsmatrizen A/B und die Eigenwerte/-vektoren. `StabilityResult` kopiert genau diese Daten, die Bindings bauen daraus für jeden Aufruf einen `PlaneOpp` neu auf – kein zusätzliches Handle, keine Lebensdauer-Kopplung an die Polare.
 
 ## Entscheidungen (getroffen 2026-12-29)
 

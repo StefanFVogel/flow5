@@ -372,6 +372,16 @@ class PlanePolar:
     def plane_name(self) -> str: ...
 
     @property
+    def type(self) -> int:
+        """Polar type 1-8 (T1POLAR ... T8POLAR)."""
+
+    @property
+    def flap_wing_count(self) -> int:
+        """
+        Number of wings with flap settings; the core leaves the flaps of further wings at 0.
+        """
+
+    @property
     def velocity(self) -> float: ...
 
     @property
@@ -649,6 +659,10 @@ class StabilityResult:
     def neutral_point_x(self) -> float:
         """Neutral point x position [m]."""
 
+    @property
+    def velocity(self) -> float:
+        """Trimmed velocity [m/s] of the point."""
+
 class PlaneOpp:
     """Results of one plane operating point (SI units, angles in deg)."""
 
@@ -734,6 +748,28 @@ def run_plane(plane: Plane, polar: PlanePolar, values: Sequence[float], max_thre
 def run_plane_points(plane: Plane, polar: PlanePolar, points: Sequence[tuple[float, float, float]], max_threads: int = 1) -> list[PlaneOpp]:
     """
     Run a type 8 plane analysis at (alpha [deg], beta [deg], velocity [m/s]) points. Releases the GIL.
+    """
+
+MAX_TIME_STEPS: int = 1000000
+
+def forced_response(stability: StabilityResult, control: int, times: Sequence[float], values: Sequence[float], dt: float, steps: int, longitudinal: bool) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,))], Annotated[NDArray[numpy.float64], dict(shape=(None, None))]]:
+    """
+    Response to the history of one AVL control, given by at least two points (t [s], value) linearly interpolated, 0 before the first and from the last point on; RK4 with steps of dt [s]. Returns (time, state) with steps + 1 samples from t = 0, the state (u, w, q, theta) or (v, p, r, phi) in SI units and rad; stops early once a state exceeds 1e10. Prefer FlightState.forced_response.
+    """
+
+def initial_condition_response(stability: StabilityResult, longitudinal: bool, y0: Sequence[float], dt: float, steps: int) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,))], Annotated[NDArray[numpy.float64], dict(shape=(None, None))]]:
+    """
+    Free response to an initial state perturbation (analytical, steps samples at t = i*dt).
+    """
+
+def modal_response(stability: StabilityResult, mode: int, dt: float, steps: int) -> tuple[Annotated[NDArray[numpy.float64], dict(shape=(None,))], Annotated[NDArray[numpy.float64], dict(shape=(None, None))]]:
+    """
+    Free response starting from the eigenvector of a mode (0-3 longitudinal, 4-7 lateral).
+    """
+
+def mode_position(stability: StabilityResult, mode: int, t: float) -> list[float]:
+    """
+    Position and orientation (x, y, z [m], rx, ry, rz [rad]) for the animation of a mode at time t [s].
     """
 
 def reset() -> None:

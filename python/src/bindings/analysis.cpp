@@ -37,6 +37,7 @@
 #include <wingopp.h>
 
 #include "plane_handles.h"
+#include "stability_result.h"
 #include "session.h"
 
 namespace flow5py
@@ -85,17 +86,6 @@ struct PolarInput
 };
 
 using SpanTable = std::map<std::string, std::vector<double>>;
-
-struct StabilityResult
-{
-    std::map<std::string, double> derivatives;   // dimensional and non-dimensional stability derivatives
-    std::vector<std::map<std::string, double>> control_derivatives; // per AVL control
-    std::vector<std::string> control_names;
-    std::vector<std::complex<double>> eigenvalues; // 4 longitudinal, then 4 lateral modes
-    std::vector<std::vector<std::complex<double>>> eigenvectors;
-    std::vector<std::vector<double>> a_long, a_lat, b_long, b_lat;
-    double neutral_point_x = 0.0;
-};
 
 struct OppResult
 {
@@ -379,6 +369,7 @@ StabilityResult stability_result(PlaneOpp const &opp)
     result.b_long = opp.m_BLong;
     result.b_lat = opp.m_BLat;
     result.neutral_point_x = sd.XNP;
+    result.velocity = opp.QInf();
     return result;
 }
 
@@ -529,7 +520,8 @@ void bind_analysis(nb::module_ &m)
         .def_ro("a_lat", &StabilityResult::a_lat, "Lateral state matrix for (v, p, r, phi).")
         .def_ro("b_long", &StabilityResult::b_long, "Longitudinal control vectors, one per AVL control.")
         .def_ro("b_lat", &StabilityResult::b_lat, "Lateral control vectors, one per AVL control.")
-        .def_ro("neutral_point_x", &StabilityResult::neutral_point_x, "Neutral point x position [m].");
+        .def_ro("neutral_point_x", &StabilityResult::neutral_point_x, "Neutral point x position [m].")
+        .def_ro("velocity", &StabilityResult::velocity, "Trimmed velocity [m/s] of the point.");
 
     nb::class_<OppResult>(m, "PlaneOpp", "Results of one plane operating point (SI units, angles in deg).")
         .def_ro("alpha", &OppResult::alpha)
