@@ -85,7 +85,22 @@ class Polar:
     def foil_name(self) -> str: ...
 
     @property
-    def reynolds(self) -> float: ...
+    def reynolds(self) -> float:
+        """
+        Re (types 1, 6), Re.sqrt(CL) (type 2), Re.CL (type 3); not used by type 4.
+        """
+
+    @property
+    def type(self) -> int:
+        """Polar type 1, 2, 3, 4 or 6."""
+
+    @property
+    def alpha(self) -> float:
+        """Angle of attack [deg] of type 4 and 6 polars."""
+
+    @property
+    def flap_angle(self) -> float:
+        """Trailing-edge flap angle [deg] of type 1 to 4 polars."""
 
     @property
     def size(self) -> int: ...
@@ -98,9 +113,19 @@ class Polar:
 
     def __repr__(self) -> str: ...
 
-def run_xfoil(polar: Polar, alpha_ranges: Sequence[tuple[float, float, float]]) -> str:
+def make_foil_polar(foil: Foil, name: str, type: int, reynolds: float, alpha: float, mach: float, ncrit: float, xtr_top: float, xtr_bot: float, flap_angle: float) -> Polar:
     """
-    Run an XFoil analysis over (start, end, step) alpha ranges [deg]; the sweep direction follows start->end, step is used as a magnitude (as in the core). Results are stored in the polar. Releases the GIL while running. Returns the XFoil log.
+    Create a foil polar of type 1, 2, 3, 4 or 6; use flow5.create_foil_polar.
+    """
+
+def run_xfoil(polar: Polar, alpha_ranges: Sequence[tuple[float, float, float]], cl_sequence: bool = False) -> str:
+    """
+    Run an XFoil analysis over (start, end, step) ranges of the running variable: alpha [deg] or, with cl_sequence, CL (types 1-3), Re (type 4), flap angle [deg] (type 6). The sweep direction follows start->end, step is used as a magnitude (as in the core). Results are stored in the polar. Releases the GIL while running. Returns the XFoil log.
+    """
+
+def run_foil_polar(polar: Polar, ranges: Sequence[tuple[float, float, float]], cl_sequence: bool) -> tuple[str, bool]:
+    """
+    As run_xfoil; returns (log, errors), errors: points failed or the core stopped the run early. Use flow5.run_foil.
     """
 
 def foil_names() -> list[str]:

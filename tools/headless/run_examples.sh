@@ -9,7 +9,7 @@ BUILD=${BUILD:-$SRC/build-headless}
 LOGS=$BUILD/logs
 TIMEOUT=${TIMEOUT:-1800}
 EXAMPLES=("$@")
-[ ${#EXAMPLES[@]} -eq 0 ] && EXAMPLES=(XFoilRun XFoilBatchRun PlaneRun1 PlaneRun2 PlaneRun3 PlaneRun4 PlaneRun5 PlaneRun6 FlyingWingFlaps)
+[ ${#EXAMPLES[@]} -eq 0 ] && EXAMPLES=(XFoilRun XFoilBatchRun PlaneRun1 PlaneRun2 PlaneRun3 PlaneRun4 PlaneRun5 PlaneRun6 FlyingWingFlaps XFoilPolarTypes)
 
 unset DISPLAY WAYLAND_DISPLAY QT_QPA_PLATFORM
 export LD_LIBRARY_PATH=$BUILD/prefix/lib:${LD_LIBRARY_PATH:-}

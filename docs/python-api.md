@@ -2,7 +2,7 @@
 
 Teil von Epic #1, baut auf #4 (`flow5._core`, PRs #13/#15), #3 (`docs/flaps.md`, Referenzfall `FlyingWingFlaps`) und #8 (`docs/time-response.md`) auf.
 
-**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse), Teil-PR 3 (Trimmung, Zeitantwort), Teil-PR 4 (`.fl5`/XML-I/O, Abdeckungs-Matrix, Notebook). Offen: 2D-Polaren T2–T4/T6 (Benennung in Klärung, s. Abdeckungs-Matrix). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet. Trimmung und Zeitantwort: `trim(plane, t7, target, bracket)` statt `trim(t7, …)`, mehrere Controls als `forced_response(controls={name: verlauf}, …)`; statt eines `StabilityPoint`-Handles kopiert das Ergebnis die Daten des Punkts, die Zeitantwort baut daraus einen Kern-`PlaneOpp` neu auf.
+**Status:** Entscheidungen E1–E7 am 2026-12-29 wie vorgeschlagen getroffen (Stefan). Umgesetzt: Teil-PR 1 (Geometrie), Teil-PR 2 (Polaren T1–T8, Ergebnisse), Teil-PR 3 (Trimmung, Zeitantwort), Teil-PR 4 (`.fl5`/XML-I/O, Abdeckungs-Matrix, Notebook), Teil-PR 5 (2D-Polaren T1–T4/T6; Benennung am 2026-12-30 entschieden: Präfix `Foil…`, `create_foil_polar`, `run_foil`, `FoilResults`). Abweichungen von der Skizze: `flow5.build_plane(...)` statt `Plane.build(...)` (`Plane` ist die C++-Handle-Klasse); Polaren sind reine Beschreibungen ohne Flugzeug, `create_polar(plane, spec, name)` legt sie im Kern an, `run(plane, polar, values)` rechnet. Trimmung und Zeitantwort: `trim(plane, t7, target, bracket)` statt `trim(t7, …)`, mehrere Controls als `forced_response(controls={name: verlauf}, …)`; statt eines `StabilityPoint`-Handles kopiert das Ergebnis die Daten des Punkts, die Zeitantwort baut daraus einen Kern-`PlaneOpp` neu auf.
 
 ## Ziele und Rahmen
 
@@ -25,7 +25,7 @@ Grundsatz: **Alles, was der Kern kann, geht durch `_core`; alles, was der Kern n
 | Bereich | Kern-API | heute in `_core` (#4) |
 |---|---|---|
 | Profile | `Objects2d::makeNacaFoil`, `foil::readFoilFile`, `Foil::interpolate`, `rePanel`, `setTEFlapData`, `setLEFlapData`, `exportFoilToDat` | NACA, `.dat`, `repanel`, TE-Scharnier |
-| 2D-Polaren | `Objects2d::createPolar(type T1–T4/T6, spec, Mach, NCrit, xtr)`, `Polar::setTEFlapAngle` | nur T1 |
+| 2D-Polaren | `Objects2d::createPolar(type T1–T4/T6, spec, Mach, NCrit, xtr)`, `Polar::setTEFlapAngle` | T1 (Stand vor #5) |
 | Flügel | `PlaneXfl::addWing(Main/Elevator/Fin/Other)`, `WingSection::set{YPosition,Chord,XOffset,Dihedral,Twist,NX,NY,…,Left/RightFoilName}`, `insertSection` | nur aus XML |
 | Rumpf | `PlaneXfl::makeNewFuse`, NURBS-Spanten; XML-Reader `xmlfusereader` | nur aus XML, Gmsh-Mesh |
 | Massen | `inertia().setStructuralMass`, `appendPointMass` | nur aus XML |
@@ -92,7 +92,7 @@ resp.time, resp["u"], resp["w"], resp["q"], resp["theta"]  # SI / rad
 
 ## Abdeckung: GUI-Funktion → Python-API
 
-Stand Teil-PR 4. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Grund). Geprüft gegen die Module von `flow5-app` (`xdirect`, `xplane`, `xsail`, `script`, `interfaces/editors`, `interfaces/exchange`, `interfaces/optim`).
+Stand Teil-PR 5. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Grund). Geprüft gegen die Module von `flow5-app` (`xdirect`, `xplane`, `xsail`, `script`, `interfaces/editors`, `interfaces/exchange`, `interfaces/optim`).
 
 | GUI-Bereich | Funktion | Python | Anmerkung |
 |---|---|---|---|
@@ -101,7 +101,7 @@ Stand Teil-PR 4. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Gru
 | | `.dat`-Export | ✓ | `Foil.to_dat` |
 | | Splines, Wölbung/Dicke, LE-Radius, TE-Spalt, Normieren, Skalieren, Koordinaten-Editor | – | Werkzeuge zum Formen; in Python über eigene Koordinaten + `.dat` (`Foil.from_dat`) erreichbar. Kandidat für ein Folge-Issue, falls gebraucht |
 | 2D-Analyse (`xdirect`) | T1-Polare, α-Sequenz (XFoil) | ✓ | `Polar.fixed_speed`, `run_xfoil` |
-| | T2/T3/T4/T6, CL-Sequenz, 2D-Klappenwinkel | – | **offen**: Benennung neben den 3D-Klassen in Klärung (Rückfrage in #5) |
+| | T2/T3/T4/T6, CL-Sequenz, 2D-Klappenwinkel | ✓ | `FoilFixedSpeedPolar` … `FoilControlPolar`, `create_foil_polar`, `run_foil(…, cl_sequence=True)`, `flap_angle`; Steuerwert der T1–T3-Punkte im Kern 0 (#27) |
 | | Batch über mehrere Re/Profile | ◐ | Python-Schleife über `Polar.fixed_speed` + `run_xfoil` |
 | | Operating Points (Cp, Grenzschicht) | – | `run_xfoil` verwirft die OpPoints (Speicher); Kandidat für ein Folge-Issue |
 | | Polar-Export CSV | ✓ | `Polar.export_csv`, `Polar.data` |
@@ -146,4 +146,4 @@ Stand Teil-PR 4. ✓ = in Python, ◐ = teilweise, – = nicht gebunden (mit Gru
 3. **Polaren T1–T8 + Ergebnisse**: Polar-Klassen, `run`, Stabilitätsderivate/Eigenwerte, 2D-Polaren T2–T4/T6; Test: T1-Sweep und T7-Tabelle = C++-Ausgabe von FlyingWingFlaps.
 4. **Flugzustand, Trimmung, Zeitantwort**: `trim`, `StabilityPoint`, Zeitantwort (+ ggf. Überlagerung); Test: Trimmpunkt δ = −3° (α = 7,86°, V = 7,90 m/s) und Zeitantwort = C++.
 5. **Doku**: Abdeckungs-Matrix „GUI-Funktion → Python-API“, Notebook FlyingWingFlaps, I/O (`.fl5`, XML-Export).
-6. **2D-Polaren T2–T4/T6** (aus Punkt 3 abgetrennt, Benennung in Klärung).
+6. **2D-Polaren T2–T4/T6** (aus Punkt 3 abgetrennt): Präfix `Foil…`; Test: alle Typen = C++-Ausgabe von `API_examples/XFoilPolarTypes`.
