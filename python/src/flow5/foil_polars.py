@@ -161,8 +161,7 @@ def run_foil(polar: Polar, ranges: Sequence[AnalysisRange], cl_sequence: bool = 
     for type 4 (step >= 1) and the flap angle [deg] for type 6. Results are stored in the polar.
     Points that do not converge are missing, and the core stops a run early if XFoil rejects the
     settings (e.g. a local Mach number above 1); both raise a ``MissingPointsWarning`` (details in
-    ``log``). The core stores 0 as ``control`` of type 1-3 points (#27); their flap angle is
-    ``polar.flap_angle``.
+    ``log``). ``control`` is the flap angle [deg] of each point.
 
     Args:
         polar: Foil polar of type 1, 2, 3, 4 or 6.
