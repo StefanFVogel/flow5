@@ -62,7 +62,7 @@ Bei lokaler Installation `"command": "flow5-mcp"` und `"env": {"FLOW5_MCP_WORKSP
 |---|---|
 | `create_foil` | Profil aus NACA-Bezeichnung oder `.dat`, optional neu panelisiert und mit Scharnier (`te_flap_hinge`) |
 | `build_plane` | Flugzeug aus Flügeln (Sektionen Wurzel → Spitze) oder Plane-XML; liefert Spannweite, Fläche, MAC, Masse, Schwerpunkt und Klappennamen |
-| `create_polar` | Flugzeug-Polare aus einem Polar-Fall (`type`: `fixed_speed` … `operating_points`, `xml`), optional mit Mischungen |
+| `create_polar` | Flugzeug-Polare: `polar_type` (`fixed_speed` … `operating_points`, `xml`) und die Felder des Falls in `polar`, optional mit Mischungen |
 | `set_flaps` | Kopie einer Polare mit anderen Klappenwinkeln (T7: Verstärkungen) |
 | `sweep_flaps` | Klappen-Sweep über eine Basispolare: je Ausschlag eine Polare, CL, CD, Cm und Scharniermomente |
 | `trim` | Klappenstellung, bei der das Flugzeug bei Ziel-V, -CL oder -α getrimmt fliegt (T7-Polare, Suche und Lösen) |
@@ -77,6 +77,24 @@ Bei lokaler Installation `"command": "flow5-mcp"` und `"env": {"FLOW5_MCP_WORKSP
 Die Tool-Beschreibungen und JSON-Schemas liefert der Server selbst (`tools/list`). Einheiten sind SI, Winkel in
 Grad. Klappen heißen `"<Flügel>_flap_<n>"`, nummeriert von der linken zur rechten Spitze; ein positiver Ausschlag
 bedeutet Hinterkante nach unten.
+
+### Polar-Fälle (#36)
+
+`create_polar` nimmt die Polarart als `polar_type` und die Felder des Falls als Objekt `polar`, z. B.
+`create_polar(plane="Flying wing", polar_type="fixed_speed", polar={"name": "T1", "velocity": 15})`. Ein Feld
+`type` in `polar` ist erlaubt, muss aber zu `polar_type` passen. Das Tool-Schema beschreibt `polar` nur kurz: je
+Art die eigenen Felder (Pflichtfelder mit `*`), danach die gemeinsamen Optionen mit ihren Enum-Werten. Der Text
+wird beim Start aus den Fall-Klassen in `flow5.case` erzeugt (`mcp_server/polar_schema.py`). Das vollständige
+JSON-Schema einer Art liefert die Ressource `flow5://schemas/polar/<polar_type>`. Geprüft wird mit denselben
+Klassen (Pydantic). Fehler nennen das Feld, z. B. `polar.velocity: Field required`, und zwar je Fehler eine Meldung
+statt einer je möglicher Polarart.
+
+Vorher stand das Schema aller neun Fall-Klassen im Tool. Gemessen mit `json.dumps` über `tools/list`, 14 Tools:
+
+| | `tools/list` | `create_polar` |
+|---|---|---|
+| vorher (`main` 05bc9c4) | 33 087 Zeichen | 16 434 Zeichen |
+| nachher | 19 421 Zeichen (−41 %) | 2 768 Zeichen (−83 %) |
 
 ## Sitzung und IDs
 

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -24,6 +25,7 @@
 #include <wingsection.h>
 #include <wingxfl.h>
 
+#include "geometry_inputs.h"
 #include "plane_handles.h"
 #include "session.h"
 
@@ -38,21 +40,12 @@ constexpr int MAX_TIP_STRIPS = 20;
 constexpr int MAX_WINGS = 16;
 constexpr int MAX_SECTIONS = 100;
 
-using Point3 = std::tuple<double, double, double>;
-
 struct SectionInput
 {
     double y = 0.0, chord = 0.0, offset = 0.0, dihedral = 0.0, twist = 0.0; // m, deg
     int nx = 0, ny = 0;
     std::string x_distribution, y_distribution; // core names, e.g. "TANH", "UNIFORM"
     std::string left_foil, right_foil;
-};
-
-struct PointMassInput
-{
-    double mass = 0.0; // kg
-    Point3 position{0.0, 0.0, 0.0};
-    std::string tag;
 };
 
 struct WingInput
@@ -139,14 +132,6 @@ void validate_wing(WingInput const &wing)
     validate_sections(wing);
 }
 
-PointMass point_mass(PointMassInput const &input)
-{
-    auto const [x, y, z] = input.position;
-    if (!finite({input.mass, x, y, z}) || input.mass < 0.0)
-        throw std::invalid_argument("point mass '" + input.tag + "' needs a finite mass >= 0 and position");
-    return PointMass(input.mass, {x, y, z}, input.tag);
-}
-
 void fill_wing(PlaneXfl *plane, int iw, WingInput const &input)
 {
     WingXfl *wing = plane->wing(iw);
@@ -182,7 +167,8 @@ void fill_wing(PlaneXfl *plane, int iw, WingInput const &input)
 }
 
 PlaneHandle build_plane(std::string const &name, std::vector<WingInput> const &wings,
-                        std::vector<PointMassInput> const &point_masses, bool thick_surfaces)
+                        std::vector<PointMassInput> const &point_masses, bool thick_surfaces,
+                        std::optional<FuseInput> const &fuse)
 {
     ensure_idle();
     if (name.empty() || Objects3d::plane(name))
@@ -202,6 +188,8 @@ PlaneHandle build_plane(std::string const &name, std::vector<WingInput> const &w
     }
     for (PointMassInput const &pm : point_masses)
         plane->appendPointMass(point_mass(pm));
+    if(fuse)
+        add_fuse(plane.get(), *fuse);
     ensure_unique_wing_names(plane.get());
     ensure_foils_exist(plane.get());
     return store_plane(plane.release(), thick_surfaces);
@@ -213,11 +201,6 @@ std::string wing_type_name(xfl::enumType type)
         if (value == type)
             return name;
     throw std::runtime_error("unknown wing type " + std::to_string(int(type)));
-}
-
-PointMassInput point_mass_input(PointMass const &pm)
-{
-    return {pm.mass(), {pm.position().x, pm.position().y, pm.position().z}, pm.tag()};
 }
 
 SectionInput section_input(WingSection const &section)
@@ -259,20 +242,18 @@ WingInput wing_input(PlaneXfl const *plane, int iw)
     return w;
 }
 
-/** The plane as build_plane records (inverse of build_plane); planes with a fuselage have no such form. */
-std::tuple<std::vector<WingInput>, std::vector<PointMassInput>> plane_inputs(PlaneHandle const &handle)
+/** The plane as build_plane records (inverse of build_plane); only NURBS fuselages have such a form. */
+std::tuple<std::vector<WingInput>, std::vector<PointMassInput>, std::optional<FuseInput>> plane_inputs(PlaneHandle const &handle)
 {
     PlaneXfl const *plane = handle.get();
-    if (plane->hasFuse())
-        throw std::invalid_argument("plane '" + plane->name() +
-                                    "' has a fuselage, which build_plane records cannot describe");
+    std::optional<FuseInput> fuse = fuse_input(plane);
     std::vector<WingInput> wings;
     for (int iw = 0; iw < plane->nWings(); ++iw)
         wings.push_back(wing_input(plane, iw));
     std::vector<PointMassInput> masses;
     for (PointMass const &pm : plane->pointMassList())
         masses.push_back(point_mass_input(pm));
-    return {wings, masses};
+    return {wings, masses, fuse};
 }
 
 std::string surface_side(WingXfl const &wing, Surface const &surface)
@@ -354,6 +335,8 @@ void bind_geometry(nb::module_ &m)
         .def_rw("sections", &WingInput::sections)
         .def_rw("point_masses", &WingInput::point_masses);
 
+    bind_fuse_inputs(m);
+
     nb::class_<FlapInfo>(m, "Flap", "Trailing-edge flap of a plane, in the core's order (per wing, left to right tip).")
         .def_ro("wing", &FlapInfo::wing, "Wing index (file or build order).")
         .def_ro("index", &FlapInfo::index, "Flap index on the wing, 0 = leftmost.")
@@ -362,12 +345,14 @@ void bind_geometry(nb::module_ &m)
         .def("__repr__", [](FlapInfo const &f) { return "<flow5.Flap '" + f.name + "' (" + f.side + ")>"; });
 
     m.def("plane_inputs", &plane_inputs, nb::arg("plane"),
-          "Wing and point mass records of a plane without fuselage, as passed to build_plane (case export).");
+          "Wing, point mass and NURBS fuselage records of a plane (fuselage None if it has none), as passed to "
+          "build_plane (case export).");
 
     m.def("build_plane", &build_plane, nb::arg("name"), nb::arg("wings"), nb::arg("point_masses"),
-          nb::arg("thick_surfaces") = false,
-          "Build a plane from wing records with the core's builders and mesh it (triangular). The foils must "
-          "already exist. Prefer flow5.build_plane, which takes flow5.WingSpec objects.");
+          nb::arg("thick_surfaces") = false, nb::arg("fuse") = nb::none(),
+          "Build a plane from wing records and an optional NURBS fuselage record with the core's builders and mesh "
+          "it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec and "
+          "flow5.FuseSpec objects.");
 }
 
 } // namespace flow5py

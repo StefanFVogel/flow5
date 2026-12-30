@@ -40,7 +40,20 @@ plane = flow5.build_plane("Flying wing", [wing], [flow5.PointMass(0.45, (0.21, 0
 plane.flaps        # [<flow5.Flap 'Main wing_flap_1' (left)>, <flow5.Flap 'Main wing_flap_2' (right)>]
 ```
 
-Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`. Rümpfe gibt es nur über XML (`Plane.from_xml`); ein Rumpf-Baukasten ist ein Folge-Issue (Entscheidung E7, `docs/python-api.md`).
+Weitere Profil-Funktionen: `Foil.interpolate(a, b, fraction, name)`, `set_le_flap` (nur 2D wirksam), `te_hinge`/`le_hinge`, `to_dat()`.
+
+NURBS-Rumpf ohne XML (#22): Spanten von der Nase zum Heck, je Spant die Kontrollpunkte (y, z) der rechten Hälfte von oben zum Kiel (alle Spanten gleich viele Punkte). Felder wie im Flugzeug-XML (`x_panels`, `hoop_panels`, `u_degree`/`v_degree` < Spant-/Punktzahl, Bunching, Masse); Beispiel: der PlaneRun4-Rumpf in `tests/test_fuse_build.py`.
+
+```python
+fuse = flow5.FuseSpec("Body", structural_mass=0.5, frames=[
+    flow5.Frame(x=0.00, points=[(0.0, -0.06)] * 4),
+    flow5.Frame(x=0.35, points=[(0.0, 0.12), (0.09, 0.05), (0.09, -0.10), (0.0, -0.16)]),
+    flow5.Frame(x=0.84, points=[(0.0, 0.05), (0.03, 0.03), (0.03, -0.01), (0.0, -0.01)]),
+    flow5.Frame(x=1.64, points=[(0.0, 0.035), (0.0, 0.03), (0.0, 0.02), (0.0, 0.015)]),
+])
+plane = flow5.build_plane("With fuselage", [wing], fuse=fuse)
+plane.mesh_fuse([0], 30, 0.03, 0.1)  # vor dem ersten Lauf: Gmsh-Netz konform zu den Flügeln
+```
 
 Profilpolaren aller 2D-Typen (#5, Präfix `Foil…` neben den Flugzeugpolaren, eine Klasse je Typ). `create_foil_polar(foil, spec, name)` legt die Polare an, `run_foil(polar, ranges)` rechnet mit XFoil:
 
@@ -164,7 +177,7 @@ flow5 convert modell.fl5 modell.yaml        # unbekannte Profile als .dat danebe
 
 Werte sind `start:ende:schritt` (Ende eingeschlossen, höchstens 10 000 Werte), Kommalisten oder eine Zahl (`foil polar`: nur Bereiche, XFoil läuft sie der Reihe nach ab); negative Startwerte mit `=` schreiben (`--alpha=-2:8:2`). `--polar` darf fehlen, wenn genau eine Polare passt (Sweep: T1–T5, analyze: T1–T7, trim: T7); `--mix` nimmt eine Mischung des Falls (bei `.fl5` die T7-Controls), `--gain NAME=WERT` (wiederholbar) gibt Verstärkungen direkt an. Ausgabe: `-o datei.json|.csv|.txt` (Format nach Endung oder `-f table|json|csv`); ohne `-o` geht das Ergebnis nach stdout (Vorgabe: gerundete Text-Tabelle, `--columns`, `--rows`), mit `-o` steht die Tabelle zusätzlich auf stdout (`-q` unterdrückt sie). Fehler und Warnungen gehen nach stderr; `plane analyze -f json` enthält zusätzlich `warnings` mit den Warn- und Fehlerzeilen des Kern-Logs (`PlaneResults.log_issues`). Exit-Codes: 0 ok, 1 Kernfehler oder Ergebnis nicht schreibbar, 2 Aufruf- oder Fallfehler, 3 Eingabedatei fehlt/nicht lesbar, 4 Punkte fehlen (Ergebnis trotzdem geschrieben), 5 kein Trimmzustand. Bei `.fl5` werden alle Flugzeuge wie bei `load_project` vernetzt (`--thick-surfaces`); Polaren der anderen Netzart sind nicht verfügbar. `-o` darf die Eingabedatei nicht ersetzen, `convert` überschreibt vorhandene Dateien (auch geänderte `.dat`) nur mit `--overwrite`. `convert` Fall → Fall macht aus einem Plane-XML explizite Flügel und behält die Mischungen des Falls.
 
-MCP-Server (#7) über dieser API für Agenten wie Claude Code: `pip install "./python[mcp]"` (Diagramme: `"./python[mcp,plot]"`), Start mit `flow5-mcp` bzw. im Container mit `tools/headless/mcp_server.sh` (`.mcp.json`); Installation, Konfiguration und Tools in `docs/mcp-server.md`.
+MCP-Server (#7) über dieser API für Agenten wie Claude Code: `pip install "./python[mcp]"` (Diagramme: `"./python[mcp,plot]"`), Start mit `flow5-mcp` bzw. im Container mit `tools/headless/mcp_server.sh` (`.mcp.json`); Installation, Konfiguration und Tools in `docs/mcp-server.md`. `create_polar` nimmt dort die Polarart getrennt als `polar_type`, die Felder des Falls stehen ohne `type` in `polar` (#36); das Schema einer Art gibt es als Ressource `flow5://schemas/polar/<polar_type>`.
 
 ## Bauen (Linux, Build-Variante A)
 
@@ -182,6 +195,7 @@ Ohne Container: `FLOW5_PREFIX=<prefix> pip install ./python`. Die Extension find
 - Alle Objekte gehören den prozessweiten Objekt-Datenbanken des Kerns (`Objects2d`, `Objects3d`). Python-Objekte sind **Handles**: Sie speichern Namen und Sitzungsnummer und lösen den Zeiger bei jedem Zugriff neu auf.
 - Namen sind eindeutig: Ein zweites Profil, Flugzeug oder eine zweite Polare gleichen Namens wird abgelehnt (`ValueError`), statt – wie im Kern – das alte samt Polaren still zu löschen bzw. Duplikate anzulegen.
 - Eine Flugzeug-Polare ist nach dem ersten Lauf eingefroren (Klappen, `viscous`): Ergebnisse bleiben so konsistent mit ihrer Definition.
+- Auch die Geometrie eines Flugzeugs mit Ergebnissen ist gesperrt (#25): `Plane.mesh_fuse` wirft dann `RuntimeError`. Mit `discard_results=True` werden wie in der GUI (`XPlane::setModPlane`) die Betriebspunkte und Polar-Daten aller Polaren des Flugzeugs gelöscht; die Polar-Definitionen bleiben und sind wieder änderbar. Bereits nach Python kopierte Ergebnisse (`PlaneResults`, `PlaneOpp`) bleiben erhalten, gehören dann aber zur alten Geometrie.
 - `flow5.reset()` löscht alle Objekte (`globals::deleteObjects`). Alte Handles werfen danach `RuntimeError`, statt ins Leere zu zeigen. Beim Beenden des Interpreters wird `reset()` automatisch aufgerufen.
 - `run_xfoil`, `run_plane` und `mesh_fuse` geben den GIL frei. Während eine Analyse läuft, ist die Datenbank gesperrt; Zugriffe aus anderen Threads werfen `RuntimeError`. Es gibt eine Analyse zur Zeit pro Prozess; parallele Sitzungen laufen über getrennte Prozesse (siehe `docs/headless-core.md`).
 

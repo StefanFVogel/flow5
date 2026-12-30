@@ -26,7 +26,7 @@ find_library(GMSH_LIB gmsh HINTS "${FLOW5_PREFIX}/lib" REQUIRED)
 find_path(OCCT_INCLUDE_DIR TopoDS_Shape.hxx PATH_SUFFIXES opencascade REQUIRED)
 
 nanobind_add_module(_core STABLE_ABI NB_STATIC src/bindings/core.cpp src/bindings/plane.cpp
-                    src/bindings/geometry.cpp src/bindings/analysis.cpp
+                    src/bindings/geometry.cpp src/bindings/fuse.cpp src/bindings/analysis.cpp
                     src/bindings/stability.cpp src/bindings/project.cpp)
 # The installed XML writer headers include <api/xflxmlwriter.h>, but the prefix installs it flat
 set(FLOW5_COMPAT_INCLUDE "${CMAKE_CURRENT_BINARY_DIR}/compat")

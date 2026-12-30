@@ -306,6 +306,118 @@ class WingInput:
     @point_masses.setter
     def point_masses(self, arg: Sequence[PointMassInput], /) -> None: ...
 
+class FrameInput:
+    """Plain fuselage frame record for build_plane (use flow5.Frame)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def x(self) -> float: ...
+
+    @x.setter
+    def x(self, arg: float, /) -> None: ...
+
+    @property
+    def points(self) -> list[tuple[float, float]]: ...
+
+    @points.setter
+    def points(self, arg: Sequence[tuple[float, float]], /) -> None: ...
+
+    @property
+    def x_panels(self) -> int: ...
+
+    @x_panels.setter
+    def x_panels(self, arg: int, /) -> None: ...
+
+    @property
+    def angle(self) -> float: ...
+
+    @angle.setter
+    def angle(self, arg: float, /) -> None: ...
+
+class FuseInput:
+    """Plain NURBS fuselage record for build_plane (use flow5.FuseSpec)."""
+
+    def __init__(self) -> None: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @name.setter
+    def name(self, arg: str, /) -> None: ...
+
+    @property
+    def position(self) -> tuple[float, float, float]: ...
+
+    @position.setter
+    def position(self, arg: tuple[float, float, float], /) -> None: ...
+
+    @property
+    def x_panels(self) -> int: ...
+
+    @x_panels.setter
+    def x_panels(self, arg: int, /) -> None: ...
+
+    @property
+    def hoop_panels(self) -> int: ...
+
+    @hoop_panels.setter
+    def hoop_panels(self, arg: int, /) -> None: ...
+
+    @property
+    def u_degree(self) -> int: ...
+
+    @u_degree.setter
+    def u_degree(self, arg: int, /) -> None: ...
+
+    @property
+    def v_degree(self) -> int: ...
+
+    @v_degree.setter
+    def v_degree(self, arg: int, /) -> None: ...
+
+    @property
+    def u_edge_weight(self) -> float: ...
+
+    @u_edge_weight.setter
+    def u_edge_weight(self, arg: float, /) -> None: ...
+
+    @property
+    def v_edge_weight(self) -> float: ...
+
+    @v_edge_weight.setter
+    def v_edge_weight(self, arg: float, /) -> None: ...
+
+    @property
+    def bunch_amplitude(self) -> float: ...
+
+    @bunch_amplitude.setter
+    def bunch_amplitude(self, arg: float, /) -> None: ...
+
+    @property
+    def bunch_distribution(self) -> float: ...
+
+    @bunch_distribution.setter
+    def bunch_distribution(self, arg: float, /) -> None: ...
+
+    @property
+    def structural_mass(self) -> float: ...
+
+    @structural_mass.setter
+    def structural_mass(self, arg: float, /) -> None: ...
+
+    @property
+    def frames(self) -> list[FrameInput]: ...
+
+    @frames.setter
+    def frames(self, arg: Sequence[FrameInput], /) -> None: ...
+
+    @property
+    def point_masses(self) -> list[PointMassInput]: ...
+
+    @point_masses.setter
+    def point_masses(self, arg: Sequence[PointMassInput], /) -> None: ...
+
 class Flap:
     """
     Trailing-edge flap of a plane, in the core's order (per wing, left to right tip).
@@ -331,14 +443,14 @@ class Flap:
 
     def __repr__(self) -> str: ...
 
-def plane_inputs(plane: Plane) -> tuple[list[WingInput], list[PointMassInput]]:
+def plane_inputs(plane: Plane) -> tuple[list[WingInput], list[PointMassInput], FuseInput | None]:
     """
-    Wing and point mass records of a plane without fuselage, as passed to build_plane (case export).
+    Wing, point mass and NURBS fuselage records of a plane (fuselage None if it has none), as passed to build_plane (case export).
     """
 
-def build_plane(name: str, wings: Sequence[WingInput], point_masses: Sequence[PointMassInput], thick_surfaces: bool = False) -> Plane:
+def build_plane(name: str, wings: Sequence[WingInput], point_masses: Sequence[PointMassInput], thick_surfaces: bool = False, fuse: FuseInput | None = None) -> Plane:
     """
-    Build a plane from wing records with the core's builders and mesh it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec objects.
+    Build a plane from wing records and an optional NURBS fuselage record with the core's builders and mesh it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec and flow5.FuseSpec objects.
     """
 
 class Plane:
@@ -388,9 +500,9 @@ class Plane:
     def wing_names(self) -> list[str]:
         """Wing names in build or file order."""
 
-    def mesh_fuse(self, wings: Sequence[int], n_curvature: int, min_size: float, max_size: float) -> str:
+    def mesh_fuse(self, wings: Sequence[int], n_curvature: int, min_size: float, max_size: float, discard_results: bool = False) -> str:
         """
-        Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order); call before the first run. Releases the GIL while meshing. Returns the meshing log.
+        Replace the fuselage mesh with a Gmsh mesh conforming to the given wings (indexes in file order). If the plane has results, raises RuntimeError unless discard_results=True, which deletes the operating points and polar data of all its polars (as the GUI does); the polar definitions stay and can be changed again. Releases the GIL while meshing. Returns the meshing log.
         """
 
     def __repr__(self) -> str: ...
