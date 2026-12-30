@@ -1,6 +1,7 @@
 """MCP server (#7): the tools over an in-memory client, at the FlyingWingFlaps reference case."""
 
 import base64
+import dataclasses
 import json
 import math
 import struct
@@ -11,6 +12,7 @@ from pathlib import Path
 import anyio
 import pytest
 from mcp.client import Client
+from mcp.shared.exceptions import MCPError
 from mcp_types import BlobResourceContents, CallToolResult, ImageContent, TextResourceContents
 from test_analysis import LEFT, RIGHT, printed_tolerance
 from test_geometry import ELEVON_FOIL, NX_PANELS, ROOT_FOIL, build_flying_wing
@@ -76,7 +78,8 @@ WING = {
 }
 PAYLOAD = {"mass": 0.45, "position": [0.21, 0.0, 0.0], "tag": "Payload"}
 REFERENCE_COLUMNS = (("cl", "CL"), ("cm", "Cm"), (HINGE_LEFT, "HM_left"), (HINGE_RIGHT, "HM_right"))
-T1_AT_15 = {"name": "T1 15 m/s", "type": "fixed_speed", "velocity": 15.0}
+T1_AT_15 = {"name": "T1 15 m/s", "velocity": 15.0}
+MAX_CREATE_POLAR_CHARS = 4000  # create_polar in tools/list, 2.8k after #36 (16.4k with the full polar schema)
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PLOT_WIDTH_PX = 640  # 6.4 in at 100 dpi
 SWEEP_ALPHAS = [0.0, SWEEP_ALPHA]
@@ -145,7 +148,7 @@ async def build_reference_plane(client: Client) -> dict:
 async def sweep_elevons_of_project(client: Client, alphas: list[float], **options: object) -> dict:
     """Load the project and sweep both elevons over ELEVON_ANGLES on a T1 polar at 15 m/s."""
     await call(client, "load_file", path=PROJECT)
-    base = await call(client, "create_polar", plane=PLANE, polar=T1_AT_15)
+    base = await call(client, "create_polar", plane=PLANE, polar_type="fixed_speed", polar=T1_AT_15)
     return await call(
         client,
         "sweep_flaps",
@@ -169,7 +172,7 @@ async def test_reference_case_without_files(workspace: Workspace) -> None:
     """Acceptance of #7: build the flying wing, sweep the elevons, trim at 15 m/s, all through tools."""
     async with Client(create_server(workspace)) as client:
         plane = await build_reference_plane(client)
-        base = await call(client, "create_polar", plane=PLANE, polar=T1_AT_15)
+        base = await call(client, "create_polar", plane=PLANE, polar_type="fixed_speed", polar=T1_AT_15)
         sweep = await call(
             client,
             "sweep_flaps",
@@ -210,8 +213,8 @@ async def test_flap_sweep_point_matches_cpp(workspace: Workspace) -> None:
 async def test_failed_points_come_with_the_core_log_lines(workspace: Workspace) -> None:
     async with Client(create_server(workspace)) as client:
         await build_reference_plane(client)
-        t7 = {"name": "T7", "type": "stability", "flap_gains": BOTH_ELEVONS}
-        polar = await call(client, "create_polar", plane=PLANE, polar=t7)
+        t7 = {"name": "T7", "flap_gains": BOTH_ELEVONS}
+        polar = await call(client, "create_polar", plane=PLANE, polar_type="stability", polar=t7)
         run = await call(client, "run_polar", polar=polar["polar"], values=[-3.0, 5.0])
 
     assert run["failed_in_core"] == 1
@@ -221,7 +224,9 @@ async def test_failed_points_come_with_the_core_log_lines(workspace: Workspace) 
 async def test_set_flaps_creates_a_variant(workspace: Workspace) -> None:
     async with Client(create_server(workspace)) as client:
         await build_reference_plane(client)
-        base = await call(client, "create_polar", plane=PLANE, polar={**T1_AT_15, "flaps": {LEFT: -5.0, RIGHT: -5.0}})
+        flaps = {LEFT: -5.0, RIGHT: -5.0}
+        t1 = {**T1_AT_15, "flaps": flaps}
+        base = await call(client, "create_polar", plane=PLANE, polar_type="fixed_speed", polar=t1)
         variant = await call(client, "set_flaps", polar=base["polar"], flaps={LEFT: 5.0, RIGHT: 5.0})
         runs = [
             await call(client, "run_polar", polar=p, values=[SWEEP_ALPHA]) for p in (base["polar"], variant["polar"])
@@ -454,3 +459,45 @@ async def test_server_runs_without_matplotlib(workspace: Workspace, monkeypatch:
 
     assert "plot_result" not in names and "get_results" in names
     assert [uri.rsplit(".", 1)[1] for uri in run["resources"]] == ["csv", "json"]
+
+
+async def test_create_polar_schema_names_every_type_and_field(workspace: Workspace) -> None:
+    """#36: the tool schema lists polar types and fields compactly; the full schema of a type is a resource."""
+    async with Client(create_server(workspace)) as client:
+        tool = next(tool for tool in (await client.list_tools()).tools if tool.name == "create_polar")
+        fixed_speed = json.loads(await resource_text(client, "flow5://schemas/polar/fixed_speed"))
+        with pytest.raises(MCPError, match="unknown polar type 'fast'"):
+            await client.read_resource("flow5://schemas/polar/fast")
+
+    listed = tool.model_dump(by_alias=True, exclude_none=True, mode="json")
+    properties = listed["inputSchema"]["properties"]
+    fields = {f.name for cls in case.POLAR_CASES.values() for f in dataclasses.fields(cls)}
+    assert len(json.dumps(listed)) < MAX_CREATE_POLAR_CHARS
+    assert properties["polar_type"]["enum"] == list(case.POLAR_CASES)
+    assert all(name in properties["polar"]["description"] for name in fields | set(case.POLAR_CASES))
+    assert "velocity" in fixed_speed["required"] and fixed_speed["additionalProperties"] is False
+
+
+async def test_polar_errors_name_the_field(workspace: Workspace) -> None:
+    async with Client(create_server(workspace)) as client:
+        await build_reference_plane(client)
+        errors = [
+            await call_error(client, "create_polar", plane=PLANE, polar_type=kind, polar=fields)
+            for kind, fields in (
+                ("fixed_speed", {"name": "T1"}),
+                ("fixed_speed", {**T1_AT_15, "speed": 3.0}),
+                ("glide", {"name": "T3", "method": "panels"}),
+                ("fixed_speed", {**T1_AT_15, "type": "glide"}),
+                ("fast", T1_AT_15),
+            )
+        ]
+        typed = {**T1_AT_15, "type": "fixed_speed"}
+        created = await call(client, "create_polar", plane=PLANE, polar_type="fixed_speed", polar=typed)
+
+    missing, unknown, bad_enum, contradicting, bad_type = errors
+    assert missing.endswith("polar.velocity: Field required")
+    assert "polar.speed:" in unknown and missing.count("polar.") == 1
+    assert "polar.method: Input should be 'vlm1'" in bad_enum
+    assert "polar.type: 'glide' contradicts polar_type 'fixed_speed'" in contradicting
+    assert "polar_type must be one of fixed_speed, fixed_lift" in bad_type
+    assert created["polar"] == f"{PLANE}/{T1_AT_15['name']}"

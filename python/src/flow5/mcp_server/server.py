@@ -10,7 +10,7 @@ from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from pydantic import Field
 
 import flow5
-from flow5.case import FoilCase, MixCase, PlaneCase, PolarCase
+from flow5.case import FoilCase, MixCase, PlaneCase
 from flow5.mcp_server.analysis_service import (
     AnalysisService,
     ResponseKind,
@@ -20,6 +20,13 @@ from flow5.mcp_server.analysis_service import (
     TrimRequest,
 )
 from flow5.mcp_server.object_service import ExportKind, ObjectService
+from flow5.mcp_server.polar_schema import (
+    POLAR_SCHEMA_URI,
+    POLAR_TYPES,
+    polar_case,
+    polar_fields_description,
+    polar_schema_json,
+)
 from flow5.mcp_server.result_documents import CSV_SUFFIX, JSON_SUFFIX, RESULT_URI, result_csv, result_json
 from flow5.mcp_server.result_plot import MAX_PANELS, PLOT_MIME_TYPE, PLOT_SUFFIX, ResultPlotter, plotting_available
 from flow5.mcp_server.session import Flow5Session, StoredResult
@@ -45,6 +52,8 @@ get_results for more rows or columns, the resources flow5://results/<id>.csv|.js
 Flaps are named "<wing>_flap_<n>", numbered from the left to the right tip; + deflection = trailing
 edge down. Long runs report progress and stop at timeout_s; a running core step always finishes,
 later steps are skipped."""
+
+POLAR_FIELDS = polar_fields_description()
 
 Seconds = Annotated[float, Field(gt=0.0, le=MAX_TIMEOUT_S, description="Wall-clock limit [s], checked between steps")]
 
@@ -95,6 +104,10 @@ class Flow5Tools:
         json_resource = server.resource(RESULT_URI + JSON_SUFFIX, mime_type="application/json", description="Result")
         csv_resource(self.result_as_csv)
         json_resource(self.result_as_json)
+        schema_resource = server.resource(
+            POLAR_SCHEMA_URI, mime_type="application/json", description="JSON schema of a polar type"
+        )
+        schema_resource(self.polar_schema)
         if plotting_available():
             server.add_tool(self.plot_result, structured_output=False)
             plot_resource = server.resource(RESULT_URI + PLOT_SUFFIX, mime_type=PLOT_MIME_TYPE, description="Plot")
@@ -107,6 +120,12 @@ class Flow5Tools:
     def result_as_json(self, result_id: str) -> str:
         """All rows of a stored result as JSON records."""
         return result_json(self._stored(result_id))
+
+    def polar_schema(self, polar_type: str) -> str:
+        """The full JSON schema of the polar case of ``polar_type``, e.g. fixed_speed."""
+        if polar_type not in POLAR_TYPES:
+            raise ResourceNotFoundError(f"unknown polar type {polar_type!r}")
+        return polar_schema_json(polar_type)
 
     def result_as_png(self, result_id: str) -> bytes:
         """The typical plot of a stored result as PNG, e.g. Cm over deflection for a flap sweep."""
@@ -190,21 +209,22 @@ class Flow5Tools:
     async def create_polar(
         self,
         plane: Annotated[str, Field(description="Plane name")],
-        polar: Annotated[PolarCase, Field(description="Polar case; 'type' selects the kind (fixed_speed, ...)")],
+        polar_type: Annotated[str, Field(json_schema_extra={"enum": list(POLAR_TYPES)}, description="Kind of polar")],
+        polar: Annotated[dict[str, object], Field(description=POLAR_FIELDS)],
         mixes: Annotated[
             list[MixCase] | None,
             Field(description="Flap mixes, referenced by name in a stability polar or as sweep_flaps gains"),
         ] = None,
     ) -> dict[str, object]:
         """Create a plane polar: fixed_speed (T1), fixed_lift, glide, fixed_alpha, sideslip, control (T6),
-        stability (T7), operating_points (T8) or xml (read from a workspace file).
+        stability (T7), operating_points (T8) or xml (read from a workspace file), chosen by polar_type.
 
-        Flap angles [deg] go in 'flaps' by flap name. Returns the polar ID for run_polar and core
-        warnings (e.g. viscous drag ignores flap angles).
+        'polar' holds the fields of that case; flap angles [deg] go in its 'flaps' by flap name. Returns the
+        polar ID for run_polar and core warnings (e.g. viscous drag ignores flap angles).
         """
         async with self._session.lock:
             with tool_errors():
-                return self._objects.create_polar(plane, polar, mixes or [])
+                return self._objects.create_polar(plane, polar_case(polar_type, polar), mixes or [])
 
     async def set_flaps(
         self,
