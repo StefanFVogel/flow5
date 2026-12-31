@@ -369,7 +369,7 @@ void Stab3dCtrls::getPosition(PlaneOpp const*pPOpp, int iMode, double t)
     if(t>=1000) stopAnimate(); // safety limit
 
     // calculated in flow5-lib, all 0 for an invalid mode or operating point
-    std::array<double, 6> dof{0,0,0,0,0,0};
+    std::array<double, 6> dof{0, 0, 0, 0, 0, 0};
     if(pPOpp) stability::modePosition(*pPOpp, iMode, t, dof);
     for(int i=0; i<6; i++) m_ModeState[i] = dof[i];
 }

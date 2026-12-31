@@ -127,7 +127,7 @@ bool foil::readFoilFile(const std::string &filename, Foil *pFoil, int &iLineErro
     int nNodes = int(basenodes.size());
     int ip = 0;
     double area = 0.0;
-    for (int i=0; i<nNodes; i++)
+    for(int i=0; i<nNodes; i++)
     {
         if(i==nNodes-1) ip = 0;
         else            ip = i+1;

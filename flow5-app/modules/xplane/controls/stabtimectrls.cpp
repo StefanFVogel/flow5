@@ -895,7 +895,7 @@ void StabTimeCtrls::fillCurvesForcedResponse(PlaneOpp const*pPOpp, Curve **pCurv
         if(i%PlotInterval==0)
         {
             double t = response.m_Time[i+1];
-            std::array<double,4> const &y = response.m_State[i+1];
+            std::array<double, 4> const &y = response.m_State[i+1];
             if(bLongitudinal)
             {
                 pCurve[0]->appendPoint(t, y[0]*Units::mstoUnit());
@@ -939,7 +939,7 @@ void StabTimeCtrls::fillCurvesPerturbation(PlaneOpp const*pPOpp, Curve **pCurve)
     if(m_ResponseType==INITIALCONDITIONS)
     {
         //start with the user input initial conditions
-        std::array<double,4> const y0{m_TimeInput[0], m_TimeInput[1], m_TimeInput[2], m_TimeInput[3]};
+        std::array<double, 4> const y0{m_TimeInput[0], m_TimeInput[1], m_TimeInput[2], m_TimeInput[3]};
         if(!stability::initialConditionResponse(*pPOpp, bLongitudinal, y0, dt, TotalPoints, response)) return;
     }
     else if(m_ResponseType==MODALRESPONSE)
@@ -952,7 +952,7 @@ void StabTimeCtrls::fillCurvesPerturbation(PlaneOpp const*pPOpp, Curve **pCurve)
     for(int i=0; i<response.size(); i++)
     {
         double t = response.m_Time[i];
-        std::array<double,4> const &y = response.m_State[i];
+        std::array<double, 4> const &y = response.m_State[i];
         pCurve[0]->appendPoint(t, y[0]);
         if(bLongitudinal) pCurve[1]->appendPoint(t, y[1]);
         else                           pCurve[1]->appendPoint(t, y[1]*180.0/PI);

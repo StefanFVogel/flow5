@@ -127,8 +127,8 @@ bool stability::forcedResponse(PlaneOpp const &pOpp, bool bLongitudinal, int iAV
     std::vector<double> const &BVec = BCtrl.at(iAVLCtrl);
     double const B[]{BVec.at(0), BVec.at(1), BVec.at(2), BVec.at(3)};
     double m[5][4];
-    double y[]{0,0,0,0};
-    double yp[]{0,0,0,0};
+    double y[]{0, 0, 0, 0};
+    double yp[]{0, 0, 0, 0};
 
     response.m_Time.reserve(nSteps+1);
     response.m_State.reserve(nSteps+1);
