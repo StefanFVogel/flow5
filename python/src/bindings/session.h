@@ -67,10 +67,10 @@ namespace flow5py
 
     inline Array1d toNumpy(std::vector<double> const &values)
     {
-        auto *copy = new std::vector<double>(values);
-        nb::capsule owner(copy, [](void *p) noexcept
+        auto *pCopy = new std::vector<double>(values);
+        nb::capsule owner(pCopy, [](void *p) noexcept
                           { delete static_cast<std::vector<double> *>(p); });
-        return Array1d(copy->data(), {copy->size()}, owner);
+        return Array1d(pCopy->data(), {pCopy->size()}, owner);
     }
 
     /** Marks an analysis as running; the GIL may be released while it lives. */
