@@ -59,7 +59,9 @@ namespace flow5py
                                { return std::isfinite(v); });
         }
 
+
         bool in_range(int value, int low, int high) { return value >= low && value <= high; }
+
 
         void validate_frame(std::string const &where, FrameInput const &frame, std::size_t nPoints)
         {
@@ -74,6 +76,7 @@ namespace flow5py
             if(!finitePoints)
                 throw std::invalid_argument(where + "needs finite (y, z) points");
         }
+
 
         void validate_frames(FuseInput const &fuse)
         {
@@ -90,6 +93,7 @@ namespace flow5py
                     throw std::invalid_argument(where + "frame x positions must increase from nose to tail");
             }
         }
+
 
         void validate_fuse(FuseInput const &fuse)
         {
@@ -115,6 +119,7 @@ namespace flow5py
                                             std::to_string(nFrames) + ") and 1 <= v_degree < points per frame (" +
                                             std::to_string(nPoints) + ")");
         }
+
 
         void fill_nurbs(NURBSSurface &nurbs, FuseInput const &input)
         {
@@ -170,6 +175,7 @@ namespace flow5py
         pPlane->addFuse(pFuse.release());
     }
 
+
     std::optional<FuseInput> fuse_input(PlaneXfl const *pPlane)
     {
         if(!pPlane->hasFuse())
@@ -207,6 +213,7 @@ namespace flow5py
             fuse.point_masses.push_back(point_mass_input(pm));
         return fuse;
     }
+
 
     void bind_fuse_inputs(nb::module_ &m)
     {
