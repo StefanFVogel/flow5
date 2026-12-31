@@ -303,6 +303,7 @@ namespace flow5py
 
     } // namespace
 
+
     void bindPlanes(nb::module_ &m)
     {
         nb::class_<PlaneHandle>(m, "Plane", "Handle to a plane stored in the process-wide object database.")

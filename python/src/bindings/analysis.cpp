@@ -683,6 +683,7 @@ namespace flow5py
 
     } // namespace
 
+
     void bindAnalysis(nb::module_ &m)
     {
         nb::class_<PolarInput>(m, "PolarInput", "Plain plane polar record for create_plane_polar (use flow5.analysis).")

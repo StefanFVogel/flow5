@@ -410,6 +410,7 @@ namespace
 
 } // namespace
 
+
 void flow5py::resetSession()
 {
     ensureIdle();

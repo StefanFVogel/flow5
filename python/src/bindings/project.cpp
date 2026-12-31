@@ -114,6 +114,7 @@ namespace
 
 } // namespace
 
+
 void flow5py::bindProject(nb::module_ &m)
 {
     nb::class_<ProjectContents>(m, "ProjectContents", "Handles to the objects of a loaded project.")

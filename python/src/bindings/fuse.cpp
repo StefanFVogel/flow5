@@ -144,6 +144,7 @@ namespace flow5py
         }
     } // namespace
 
+
     void addFuse(PlaneXfl *pPlane, FuseInput const &input)
     {
         validateFuse(input);

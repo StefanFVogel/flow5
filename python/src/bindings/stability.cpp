@@ -168,6 +168,7 @@ namespace flow5py
 
     } // namespace
 
+
     void bindStability(nb::module_ &m)
     {
         m.attr("MAX_TIME_STEPS") = stability::MAXTIMESTEPS;
