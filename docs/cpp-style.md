@@ -158,10 +158,11 @@ Diese Merkmale sind **nicht** verbindlich. Für neuen Code steht jeweils ein Vor
 
 **Begründung:** Die Bindings gehen nicht upstream, deshalb zählt dort vor allem, dass sie neben dem Kern-Code lesbar sind. Fehlerbehandlung und Ownership an der Python-Grenze ergeben sich aus nanobind, nicht aus Geschmack.
 
-**Bestand:** Die vorhandenen Bindings (10 Dateien, 2066 Zeilen) haben einen eigenen Stil: kein GPL-Kopf, `if (`, nicht eingerückter Namespace, `snake_case`-Member. Im Dry-Run bleiben nur **26,8 %** ihrer Zeilen unverändert. Sie werden **nicht** umformatiert.
-- Neue Binding-Dateien folgen den Regeln vollständig.
-- In bestehenden Binding-Dateien gelten die Regeln für neue und geänderte Zeilen (`tools/cpp-style/check_new_lines.sh`). Dabei entstehen bewusst gemischte Dateien.
-- Eine einmalige Umformatierung des Bestands wäre ein eigenes Issue. Für Upstream-Merges wäre sie unkritisch, weil die Bindings nur im Fork liegen.
+**Bestand:** Mit Issue #53 sind alle Bindings (12 Dateien, 3090 Zeilen) einmalig umgestellt worden. Sie entsprechen der `.clang-format` vollständig: `clang-format` schlägt für keine Zeile mehr etwas vor. Deshalb gelten die Regeln für jede Binding-Zeile. Gemischte Dateien gibt es nicht mehr.
+- Formatierung: `clang-format -i` auf `python/src/bindings/` ist erlaubt, weil die Dateien nur im Fork liegen. Dazu kommen der GPL-Kopf wie in `fuse.cpp` und zwei Leerzeilen zwischen Funktionsdefinitionen in `.cpp`. Eigenständige Kommentarzeilen stehen auf der Einrückung des Codes, den sie beschreiben.
+- Benennung: Freie Funktionen und lokale Variablen sind camelCase (`ensureIdle`, `setTEFlap`). Zeiger auf Objekte und `unique_ptr` tragen `p` (`pPlane`), `bool`-Parameter tragen `b` (`bThickSurfaces`). Numerische Puffer (`double *xy`) bleiben ohne `p`, wie im Upstream. Globale Variablen beginnen mit `g_` (`g_analysisRunning`). Die Handle-Member tragen `m_` (`m_Name`, `m_bThickSurfaces`).
+- Python-seitige Hilfsstrukturen sind Records, deren Felder einzeln mit `def_rw`/`def_ro` an Python gebunden sind (`PolarInput`, `WingInput`, `FuseInput`, `StabilityResult` …). Ihre Felder bleiben `snake_case` und ohne `m_`, denn sie spiegeln die Python-Felder 1:1.
+- `XxxHandle::get()` löst den Handle zum Kern-Objekt auf, so wie `std::unique_ptr::get()`. Es ist kein Getter im Sinne von „Getter ohne `get`“.
 
 ---
 
@@ -182,7 +183,7 @@ Die [`.clang-format`](../.clang-format) im Repo-Root bildet die messbaren Regeln
 
 ```bash
 git clang-format --diff <basis-branch>         # mit lokal installiertem clang-format
-tools/cpp-style/check_new_lines.sh [basis]     # ohne lokale Installation (git auf dem Host, clang-format-diff im Container)
+tools/cpp-style/check_new_lines.sh [basis] [pfad ...]   # ohne lokale Installation (git auf dem Host, clang-format-diff im Container)
 ```
 
 Beide Befehle prüfen nur die Zeilen, die gegenüber der Basis neu oder geändert sind. `check_new_lines.sh` endet mit Exit 1, wenn es Vorschläge gibt, und schreibt nie Dateien. `clang-format` ist im Headless-Image enthalten (`tools/headless/Dockerfile`, Pakete `clang-tools-extra`, `git-clang-format`). `git clang-format` funktioniert im Container nicht, wenn das Repo ein Git-Worktree ist, weil die `.git`-Datei dann auf einen Pfad außerhalb des Mounts zeigt. Deshalb gibt es `check_new_lines.sh`.
@@ -204,6 +205,12 @@ Was `clang-format` grundsätzlich **nicht** nachbilden kann. Diese Unterschiede 
 - **`{return m_x;}`**. `clang-format` formatiert einzeilige Rümpfe als `{ return m_x; }`.
 - **Spaltenausrichtung** von Zuweisungsblöcken. Die Optionen `AlignConsecutiveAssignments`/`Declarations` verschlechtern die Passung (81,9 % bzw. 81,3 % statt 82,7 %), weil Upstream nur punktuell ausrichtet.
 
-Wer in einer Upstream-Datei arbeitet, darf die Vorschläge von `clang-format` an diesen Stellen ignorieren und dem Stil der umgebenden Zeilen folgen.
+Bei der Angleichung der eigenen Kern- und Beispielzeilen (Issue #53) sind weitere Stellen aufgefallen, an denen `clang-format` vom Upstream-Stil abweicht:
+- **Template-Argumente** `std::vector<PlaneOpp*>`: Upstream schreibt sie in flow5-lib/io-lib ohne Leerzeichen (152 : 18), `clang-format` setzt `<PlaneOpp *>`. Die Regel `T *p` gilt nur für Deklarationen mit Namen.
+- **Umbrüche vor einem Operator** (`… && bB` in der nächsten Zeile): `clang-format` zieht solche Zeilen trotz `ColumnLimit: 0` zu einer langen Zeile zusammen.
+- **Member von `struct`s ohne Zugriffsspezifizierer**: Upstream rückt sie eine Stufe ein (`flow5-lib/api/boid.h`), `clang-format` wegen `IndentAccessModifiers` zwei.
+- **`<< std::endl << std::endl`**: `clang-format` bricht die Kette um.
+
+Wer in einer Upstream-Datei oder in Kern- und Beispielcode im Upstream-Stil arbeitet, darf die Vorschläge von `clang-format` an diesen Stellen ignorieren und dem Stil der umgebenden Zeilen folgen. Die Prüfung lässt sich mit `tools/cpp-style/check_new_lines.sh <basis> <pfad …>` auf die eigenen Dateien beschränken. Basis für die Fork-Zeilen ist der zuletzt übernommene Upstream-Stand: Der Diff gegen eine ältere Basis enthält auch Upstream-Änderungen. `API_examples/FlyingWingFlaps/legacytimeresponse.h` bleibt als eingefrorene Kopie des früheren GUI-Codes unverändert.
 
 Getestete Varianten: Gegenüber dem ersten Entwurf (82,7 %) verbessert nur `AlignAfterOpenBracket: Align` die Passung (83,0 %). `MaxEmptyLinesToKeep: 6`, `AlignOperands: Align` und `AllowShortFunctionsOnASingleLine: Inline` ändern nichts Messbares.
