@@ -542,7 +542,7 @@ int main()
             {
                 double t = it*MODE_TIME_STEP;
                 // the former GUI code never received a mode index > 7: the expected result is 0
-                double ref[6]{0,0,0,0,0,0};
+                double ref[6]{0, 0, 0, 0, 0, 0};
                 std::array<double, 6> dof;
                 if(iMode<=7) legacy::getPosition(pTrim, iMode, t, ref);
                 stability::modePosition(*pTrim, iMode, t, dof);
