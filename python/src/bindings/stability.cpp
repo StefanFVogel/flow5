@@ -61,7 +61,7 @@ namespace flow5py
         using TimeSeries = std::tuple<Array1d, Array2d>;
 
         /** A type 7 PlaneOpp holding the data read by the stability:: functions. */
-        PlaneOpp make_opp(StabilityResult const &s)
+        PlaneOpp makeOpp(StabilityResult const &s)
         {
             if(s.eigenvalues.size() != MODE_COUNT || s.eigenvectors.size() != MODE_COUNT || s.a_long.size() != STATE_SIZE ||
                s.a_lat.size() != STATE_SIZE)
@@ -87,7 +87,7 @@ namespace flow5py
         }
 
 
-        void validate_steps(double dt, int steps)
+        void validateSteps(double dt, int steps)
         {
             if(!(dt > 0.0) || !std::isfinite(dt))
                 throw std::invalid_argument("dt must be finite and > 0 [s]");
@@ -96,7 +96,7 @@ namespace flow5py
         }
 
 
-        TimeSeries to_series(stability::TimeResponse const &response)
+        TimeSeries toSeries(stability::TimeResponse const &response)
         {
             std::size_t const n = std::size_t(response.size());
             auto *states = new double[STATE_SIZE * n];
@@ -105,14 +105,14 @@ namespace flow5py
                     states[STATE_SIZE * i + j] = response.m_State[i][j];
             nb::capsule owner(states, [](void *p) noexcept
                               { delete[] static_cast<double *>(p); });
-            return {to_numpy(response.m_Time), Array2d(states, {n, std::size_t(STATE_SIZE)}, owner)};
+            return {toNumpy(response.m_Time), Array2d(states, {n, std::size_t(STATE_SIZE)}, owner)};
         }
 
 
-        TimeSeries forced_response(StabilityResult const &s, int control, std::vector<double> const &times,
-                                   std::vector<double> const &values, double dt, int steps, bool longitudinal)
+        TimeSeries forcedResponse(StabilityResult const &s, int control, std::vector<double> const &times,
+                                  std::vector<double> const &values, double dt, int steps, bool bLongitudinal)
         {
-            validate_steps(dt, steps);
+            validateSteps(dt, steps);
             if(control < 0 || control >= int(s.control_names.size()))
                 throw std::invalid_argument("control index out of range [0, " + std::to_string(s.control_names.size()) + ")");
             if(times.size() < 2 || times.size() != values.size())
@@ -123,66 +123,66 @@ namespace flow5py
 
             stability::ControlHistory history{times, values};
             stability::TimeResponse response;
-            if(!stability::forcedResponse(make_opp(s), longitudinal, control, history, dt, steps, response))
+            if(!stability::forcedResponse(makeOpp(s), bLongitudinal, control, history, dt, steps, response))
                 throw std::runtime_error("the core rejected the forced response input");
-            return to_series(response);
+            return toSeries(response);
         }
 
 
-        TimeSeries initial_condition_response(StabilityResult const &s, bool longitudinal, State const &y0, double dt,
-                                              int steps)
+        TimeSeries initialConditionResponse(StabilityResult const &s, bool bLongitudinal, State const &y0, double dt,
+                                            int steps)
         {
-            validate_steps(dt, steps);
+            validateSteps(dt, steps);
             for(double v : y0)
                 if(!std::isfinite(v))
                     throw std::invalid_argument("the initial state must be finite");
             stability::TimeResponse response;
-            if(!stability::initialConditionResponse(make_opp(s), longitudinal, y0, dt, steps, response))
+            if(!stability::initialConditionResponse(makeOpp(s), bLongitudinal, y0, dt, steps, response))
                 throw std::runtime_error("initial condition response failed (singular modal matrix?)");
-            return to_series(response);
+            return toSeries(response);
         }
 
 
-        TimeSeries modal_response(StabilityResult const &s, int mode, double dt, int steps)
+        TimeSeries modalResponse(StabilityResult const &s, int mode, double dt, int steps)
         {
-            validate_steps(dt, steps);
+            validateSteps(dt, steps);
             if(mode < 0 || mode >= MODE_COUNT)
                 throw std::invalid_argument("mode must be in [0, 8): 0-3 longitudinal, 4-7 lateral");
             stability::TimeResponse response;
-            if(!stability::modalResponse(make_opp(s), mode, dt, steps, response))
+            if(!stability::modalResponse(makeOpp(s), mode, dt, steps, response))
                 throw std::runtime_error("modal response failed (singular modal matrix?)");
-            return to_series(response);
+            return toSeries(response);
         }
 
 
-        std::array<double, DOF_COUNT> mode_position(StabilityResult const &s, int mode, double t)
+        std::array<double, DOF_COUNT> modePosition(StabilityResult const &s, int mode, double t)
         {
             if(mode < 0 || mode >= MODE_COUNT)
                 throw std::invalid_argument("mode must be in [0, 8): 0-3 longitudinal, 4-7 lateral");
             if(!std::isfinite(t))
                 throw std::invalid_argument("t must be finite");
             std::array<double, DOF_COUNT> dof{};
-            stability::modePosition(make_opp(s), mode, t, dof);
+            stability::modePosition(makeOpp(s), mode, t, dof);
             return dof;
         }
 
     } // namespace
 
-    void bind_stability(nb::module_ &m)
+    void bindStability(nb::module_ &m)
     {
         m.attr("MAX_TIME_STEPS") = stability::MAXTIMESTEPS;
-        m.def("forced_response", &forced_response, nb::arg("stability"), nb::arg("control"), nb::arg("times"),
+        m.def("forced_response", &forcedResponse, nb::arg("stability"), nb::arg("control"), nb::arg("times"),
               nb::arg("values"), nb::arg("dt"), nb::arg("steps"), nb::arg("longitudinal"),
               "Response to the history of one AVL control, given by at least two points (t [s], value) linearly "
               "interpolated, 0 before the first and from the last point on; RK4 with steps of dt [s]. Returns "
               "(time, state) with steps + 1 samples from t = 0, the state (u, w, q, theta) or (v, p, r, phi) in SI "
               "units and rad; stops early once a state exceeds 1e10. Prefer FlightState.forced_response.");
-        m.def("initial_condition_response", &initial_condition_response, nb::arg("stability"), nb::arg("longitudinal"),
+        m.def("initial_condition_response", &initialConditionResponse, nb::arg("stability"), nb::arg("longitudinal"),
               nb::arg("y0"), nb::arg("dt"), nb::arg("steps"),
               "Free response to an initial state perturbation (analytical, steps samples at t = i*dt).");
-        m.def("modal_response", &modal_response, nb::arg("stability"), nb::arg("mode"), nb::arg("dt"), nb::arg("steps"),
+        m.def("modal_response", &modalResponse, nb::arg("stability"), nb::arg("mode"), nb::arg("dt"), nb::arg("steps"),
               "Free response starting from the eigenvector of a mode (0-3 longitudinal, 4-7 lateral).");
-        m.def("mode_position", &mode_position, nb::arg("stability"), nb::arg("mode"), nb::arg("t"),
+        m.def("mode_position", &modePosition, nb::arg("stability"), nb::arg("mode"), nb::arg("t"),
               "Position and orientation (x, y, z [m], rx, ry, rz [rad]) for the animation of a mode at time t [s].");
     }
 

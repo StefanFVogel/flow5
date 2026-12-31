@@ -49,23 +49,23 @@ namespace flow5py
     namespace nb = nanobind;
 
     inline std::uint64_t g_session = 0;
-    inline std::atomic<bool> g_analysis_running{false};
+    inline std::atomic<bool> g_analysisRunning{false};
 
     using Array1d = nb::ndarray<nb::numpy, double, nb::ndim<1>>;
 
-    inline void ensure_idle()
+    inline void ensureIdle()
     {
-        if(g_analysis_running.load())
+        if(g_analysisRunning.load())
             throw std::runtime_error("an analysis is running; the object database is locked until it finishes");
     }
 
-    inline void ensure_file(std::string const &path, char const *what)
+    inline void ensureFile(std::string const &path, char const *what)
     {
         if(!std::filesystem::is_regular_file(path))
             throw std::invalid_argument(std::string(what) + " file not found: " + path);
     }
 
-    inline Array1d to_numpy(std::vector<double> const &values)
+    inline Array1d toNumpy(std::vector<double> const &values)
     {
         auto *copy = new std::vector<double>(values);
         nb::capsule owner(copy, [](void *p) noexcept
@@ -78,20 +78,20 @@ namespace flow5py
     {
             AnalysisGuard()
             {
-                if(g_analysis_running.exchange(true))
+                if(g_analysisRunning.exchange(true))
                     throw std::runtime_error("another analysis is already running in this process");
             }
-            ~AnalysisGuard() { g_analysis_running.store(false); }
+            ~AnalysisGuard() { g_analysisRunning.store(false); }
             AnalysisGuard(AnalysisGuard const &) = delete;
             AnalysisGuard &operator=(AnalysisGuard const &) = delete;
     };
 
-    void bind_planes(nb::module_ &m);
-    void bind_geometry(nb::module_ &m);
-    void bind_analysis(nb::module_ &m);
-    void bind_project(nb::module_ &m);
+    void bindPlanes(nb::module_ &m);
+    void bindGeometry(nb::module_ &m);
+    void bindAnalysis(nb::module_ &m);
+    void bindProject(nb::module_ &m);
 
     /** Delete all objects (globals::deleteObjects) and start a new session generation. */
-    void reset_session();
+    void resetSession();
 
 } // namespace flow5py

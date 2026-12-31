@@ -50,6 +50,6 @@ namespace flow5py
             double velocity = 0.0; // trimmed speed, used by the mode animation
     };
 
-    void bind_stability(nanobind::module_ &m);
+    void bindStability(nanobind::module_ &m);
 
 } // namespace flow5py

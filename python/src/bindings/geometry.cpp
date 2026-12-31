@@ -92,7 +92,7 @@ namespace flow5py
         }
 
 
-        std::map<std::string, xfl::enumType> const &wing_types()
+        std::map<std::string, xfl::enumType> const &wingTypes()
         {
             static std::map<std::string, xfl::enumType> const types{
                     {"main", xfl::Main}, {"elevator", xfl::Elevator}, {"fin", xfl::Fin}, {"other", xfl::OtherWing}};
@@ -100,9 +100,9 @@ namespace flow5py
         }
 
 
-        xfl::enumType wing_type(std::string const &type)
+        xfl::enumType wingType(std::string const &type)
         {
-            auto const &types = wing_types();
+            auto const &types = wingTypes();
             auto const it = types.find(type);
             if(it == types.end())
                 throw std::invalid_argument("wing type must be one of main, elevator, fin, other (got '" + type + "')");
@@ -119,7 +119,7 @@ namespace flow5py
         }
 
 
-        void validate_sections(WingInput const &wing)
+        void validateSections(WingInput const &wing)
         {
             std::string const where = "wing '" + wing.name + "': ";
             if(wing.sections.size() < 2 || wing.sections.size() > std::size_t(MAX_SECTIONS))
@@ -149,7 +149,7 @@ namespace flow5py
         }
 
 
-        void validate_wing(WingInput const &wing)
+        void validateWing(WingInput const &wing)
         {
             auto const [x, y, z] = wing.position;
             if(wing.name.empty())
@@ -159,20 +159,20 @@ namespace flow5py
             if(wing.tip_strips < 1 || wing.tip_strips > MAX_TIP_STRIPS)
                 throw std::invalid_argument("wing '" + wing.name + "': tip_strips must be in [1, " +
                                             std::to_string(MAX_TIP_STRIPS) + "]");
-            validate_sections(wing);
+            validateSections(wing);
         }
 
 
-        void fill_wing(PlaneXfl *plane, int iw, WingInput const &input)
+        void fillWing(PlaneXfl *pPlane, int iw, WingInput const &input)
         {
-            WingXfl *wing = plane->wing(iw);
-            wing->setName(input.name);
-            wing->setWingType(wing_type(input.type));
-            wing->setSymmetric(input.symmetric);
-            wing->setTwoSided(input.two_sided);
-            wing->setClosedInnerSide(input.closed_inner_side);
-            wing->setNTipStrips(input.tip_strips);
-            wing->clearSections();
+            WingXfl *pWing = pPlane->wing(iw);
+            pWing->setName(input.name);
+            pWing->setWingType(wingType(input.type));
+            pWing->setSymmetric(input.symmetric);
+            pWing->setTwoSided(input.two_sided);
+            pWing->setClosedInnerSide(input.closed_inner_side);
+            pWing->setNTipStrips(input.tip_strips);
+            pWing->clearSections();
             for(SectionInput const &s : input.sections)
             {
                 WingSection section;
@@ -186,58 +186,58 @@ namespace flow5py
                 section.setXDistType(distribution(s.x_distribution));
                 section.setYDistType(distribution(s.y_distribution));
                 section.setFoilNames(s.left_foil, s.right_foil);
-                wing->appendSection(section);
+                pWing->appendSection(section);
             }
-            wing->inertia().setStructuralMass(input.structural_mass);
+            pWing->inertia().setStructuralMass(input.structural_mass);
             for(PointMassInput const &pm : input.point_masses)
-                wing->inertia().appendPointMass(point_mass(pm));
+                pWing->inertia().appendPointMass(pointMass(pm));
             auto const [x, y, z] = input.position;
-            plane->setWingPosition(iw, x, y, z);
-            plane->setRxAngle(iw, input.rx);
-            plane->setRyAngle(iw, input.ry);
+            pPlane->setWingPosition(iw, x, y, z);
+            pPlane->setRxAngle(iw, input.rx);
+            pPlane->setRyAngle(iw, input.ry);
         }
 
 
-        PlaneHandle build_plane(std::string const &name, std::vector<WingInput> const &wings,
-                                std::vector<PointMassInput> const &point_masses, bool thick_surfaces,
-                                std::optional<FuseInput> const &fuse)
+        PlaneHandle buildPlane(std::string const &name, std::vector<WingInput> const &wings,
+                               std::vector<PointMassInput> const &pointMasses, bool bThickSurfaces,
+                               std::optional<FuseInput> const &fuse)
         {
-            ensure_idle();
+            ensureIdle();
             if(name.empty() || Objects3d::plane(name))
                 throw std::invalid_argument(name.empty() ? "plane name must not be empty"
                                                          : "a plane named '" + name + "' already exists");
             if(wings.empty() || wings.size() > std::size_t(MAX_WINGS))
                 throw std::invalid_argument("a plane needs 1 to " + std::to_string(MAX_WINGS) + " wings");
             for(WingInput const &wing : wings)
-                validate_wing(wing);
+                validateWing(wing);
 
-            auto plane = std::make_unique<PlaneXfl>();
-            plane->setName(name);
+            auto pPlane = std::make_unique<PlaneXfl>();
+            pPlane->setName(name);
             for(std::size_t iw = 0; iw < wings.size(); ++iw)
             {
-                plane->addWing(wing_type(wings[iw].type));
-                fill_wing(plane.get(), int(iw), wings[iw]);
+                pPlane->addWing(wingType(wings[iw].type));
+                fillWing(pPlane.get(), int(iw), wings[iw]);
             }
-            for(PointMassInput const &pm : point_masses)
-                plane->appendPointMass(point_mass(pm));
+            for(PointMassInput const &pm : pointMasses)
+                pPlane->appendPointMass(pointMass(pm));
             if(fuse)
-                add_fuse(plane.get(), *fuse);
-            ensure_unique_wing_names(plane.get());
-            ensure_foils_exist(plane.get());
-            return store_plane(plane.release(), thick_surfaces);
+                addFuse(pPlane.get(), *fuse);
+            ensureUniqueWingNames(pPlane.get());
+            ensureFoilsExist(pPlane.get());
+            return storePlane(pPlane.release(), bThickSurfaces);
         }
 
 
-        std::string wing_type_name(xfl::enumType type)
+        std::string wingTypeName(xfl::enumType type)
         {
-            for(auto const &[name, value] : wing_types())
+            for(auto const &[name, value] : wingTypes())
                 if(value == type)
                     return name;
             throw std::runtime_error("unknown wing type " + std::to_string(int(type)));
         }
 
 
-        SectionInput section_input(WingSection const &section)
+        SectionInput sectionInput(WingSection const &section)
         {
             SectionInput s;
             s.y = section.yPosition();
@@ -255,45 +255,45 @@ namespace flow5py
         }
 
 
-        WingInput wing_input(PlaneXfl const *plane, int iw)
+        WingInput wingInput(PlaneXfl const *pPlane, int iw)
         {
-            WingXfl const *wing = plane->wingAt(iw);
+            WingXfl const *pWing = pPlane->wingAt(iw);
             WingInput w;
-            w.name = wing->name();
-            w.type = wing_type_name(wing->wingType());
-            Vector3d const &le = plane->wingPosition(iw);
+            w.name = pWing->name();
+            w.type = wingTypeName(pWing->wingType());
+            Vector3d const &le = pPlane->wingPosition(iw);
             w.position = {le.x, le.y, le.z};
-            w.rx = plane->rxAngle(iw);
-            w.ry = plane->ryAngle(iw);
-            w.symmetric = wing->isSymmetric();
-            w.two_sided = wing->isTwoSided();
-            w.closed_inner_side = wing->isClosedInnerSide();
-            w.tip_strips = wing->nTipStrips();
-            w.structural_mass = wing->inertia().structuralMass();
-            for(int is = 0; is < wing->nSections(); ++is)
-                w.sections.push_back(section_input(wing->section(is)));
-            for(PointMass const &pm : wing->inertia().pointMasses())
-                w.point_masses.push_back(point_mass_input(pm));
+            w.rx = pPlane->rxAngle(iw);
+            w.ry = pPlane->ryAngle(iw);
+            w.symmetric = pWing->isSymmetric();
+            w.two_sided = pWing->isTwoSided();
+            w.closed_inner_side = pWing->isClosedInnerSide();
+            w.tip_strips = pWing->nTipStrips();
+            w.structural_mass = pWing->inertia().structuralMass();
+            for(int is = 0; is < pWing->nSections(); ++is)
+                w.sections.push_back(sectionInput(pWing->section(is)));
+            for(PointMass const &pm : pWing->inertia().pointMasses())
+                w.point_masses.push_back(pointMassInput(pm));
             return w;
         }
 
 
         /** The plane as build_plane records (inverse of build_plane); only NURBS fuselages have such a form. */
-        std::tuple<std::vector<WingInput>, std::vector<PointMassInput>, std::optional<FuseInput>> plane_inputs(PlaneHandle const &handle)
+        std::tuple<std::vector<WingInput>, std::vector<PointMassInput>, std::optional<FuseInput>> planeInputs(PlaneHandle const &handle)
         {
-            PlaneXfl const *plane = handle.get();
-            std::optional<FuseInput> fuse = fuse_input(plane);
+            PlaneXfl const *pPlane = handle.get();
+            std::optional<FuseInput> fuse = fuseInput(pPlane);
             std::vector<WingInput> wings;
-            for(int iw = 0; iw < plane->nWings(); ++iw)
-                wings.push_back(wing_input(plane, iw));
+            for(int iw = 0; iw < pPlane->nWings(); ++iw)
+                wings.push_back(wingInput(pPlane, iw));
             std::vector<PointMassInput> masses;
-            for(PointMass const &pm : plane->pointMassList())
-                masses.push_back(point_mass_input(pm));
+            for(PointMass const &pm : pPlane->pointMassList())
+                masses.push_back(pointMassInput(pm));
             return {wings, masses, fuse};
         }
 
 
-        std::string surface_side(WingXfl const &wing, Surface const &surface)
+        std::string surfaceSide(WingXfl const &wing, Surface const &surface)
         {
             // the core marks all surfaces of a single-sided wing (e.g. a fin) as left
             if(!wing.isTwoSided())
@@ -304,40 +304,40 @@ namespace flow5py
     } // namespace
 
     /** Flaps in the core's order: per wing from the left to the right tip, named as PlaneXfl::flapName(). */
-    std::vector<FlapInfo> plane_flaps(PlaneHandle const &handle)
+    std::vector<FlapInfo> planeFlaps(PlaneHandle const &handle)
     {
-        PlaneXfl const *plane = handle.get();
+        PlaneXfl const *pPlane = handle.get();
         std::vector<FlapInfo> flaps;
         int global = 0;
-        for(int iw = 0; iw < plane->nWings(); ++iw)
+        for(int iw = 0; iw < pPlane->nWings(); ++iw)
         {
-            WingXfl const *wing = plane->wingAt(iw);
+            WingXfl const *pWing = pPlane->wingAt(iw);
             int index = 0;
-            for(int is = 0; is < wing->nSurfaces(); ++is)
+            for(int is = 0; is < pWing->nSurfaces(); ++is)
             {
-                Surface const &surface = wing->surfaceAt(is);
+                Surface const &surface = pWing->surfaceAt(is);
                 if(!surface.hasTEFlap())
                     continue;
-                flaps.push_back({iw, index++, plane->flapName(global++), surface_side(*wing, surface)});
+                flaps.push_back({iw, index++, pPlane->flapName(global++), surfaceSide(*pWing, surface)});
             }
-            if(index != wing->nFlaps())
-                throw std::runtime_error("wing '" + wing->name() + "': flap surfaces do not match the flap count");
+            if(index != pWing->nFlaps())
+                throw std::runtime_error("wing '" + pWing->name() + "': flap surfaces do not match the flap count");
         }
         return flaps;
     }
 
 
-    std::vector<std::string> plane_wing_names(PlaneHandle const &handle)
+    std::vector<std::string> planeWingNames(PlaneHandle const &handle)
     {
-        PlaneXfl const *plane = handle.get();
+        PlaneXfl const *pPlane = handle.get();
         std::vector<std::string> names;
-        for(int iw = 0; iw < plane->nWings(); ++iw)
-            names.push_back(plane->wingAt(iw)->name());
+        for(int iw = 0; iw < pPlane->nWings(); ++iw)
+            names.push_back(pPlane->wingAt(iw)->name());
         return names;
     }
 
 
-    void bind_geometry(nb::module_ &m)
+    void bindGeometry(nb::module_ &m)
     {
         nb::class_<SectionInput>(m, "SectionInput", "Plain wing section record for build_plane (use flow5.Section).")
                 .def(nb::init<>())
@@ -374,7 +374,7 @@ namespace flow5py
                 .def_rw("sections", &WingInput::sections)
                 .def_rw("point_masses", &WingInput::point_masses);
 
-        bind_fuse_inputs(m);
+        bindFuseInputs(m);
 
         nb::class_<FlapInfo>(m, "Flap", "Trailing-edge flap of a plane, in the core's order (per wing, left to right tip).")
                 .def_ro("wing", &FlapInfo::wing, "Wing index (file or build order).")
@@ -384,11 +384,11 @@ namespace flow5py
                 .def("__repr__", [](FlapInfo const &f)
                      { return "<flow5.Flap '" + f.name + "' (" + f.side + ")>"; });
 
-        m.def("plane_inputs", &plane_inputs, nb::arg("plane"),
+        m.def("plane_inputs", &planeInputs, nb::arg("plane"),
               "Wing, point mass and NURBS fuselage records of a plane (fuselage None if it has none), as passed to "
               "build_plane (case export).");
 
-        m.def("build_plane", &build_plane, nb::arg("name"), nb::arg("wings"), nb::arg("point_masses"),
+        m.def("build_plane", &buildPlane, nb::arg("name"), nb::arg("wings"), nb::arg("point_masses"),
               nb::arg("thick_surfaces") = false, nb::arg("fuse") = nb::none(),
               "Build a plane from wing records and an optional NURBS fuselage record with the core's builders and mesh "
               "it (triangular). The foils must already exist. Prefer flow5.build_plane, which takes flow5.WingSpec and "

@@ -42,33 +42,33 @@ namespace flow5py
 
     struct FoilHandle
     {
-            std::string name;
-            std::uint64_t session;
+            std::string m_Name;
+            std::uint64_t m_Session;
 
             Foil *get() const
             {
-                ensure_idle();
-                Foil *foil = session == g_session ? Objects2d::foil(name) : nullptr;
-                if(!foil)
-                    throw std::runtime_error("foil '" + name + "' no longer exists (deleted or session reset)");
-                return foil;
+                ensureIdle();
+                Foil *pFoil = m_Session == g_session ? Objects2d::foil(m_Name) : nullptr;
+                if(!pFoil)
+                    throw std::runtime_error("foil '" + m_Name + "' no longer exists (deleted or session reset)");
+                return pFoil;
             }
     };
 
     struct PolarHandle
     {
-            std::string foil_name;
-            std::string name;
-            std::uint64_t session;
+            std::string m_FoilName;
+            std::string m_Name;
+            std::uint64_t m_Session;
 
             Polar *get() const
             {
-                ensure_idle();
-                Polar *polar = session == g_session ? Objects2d::polar(foil_name, name) : nullptr;
-                if(!polar)
-                    throw std::runtime_error("polar '" + name + "' of foil '" + foil_name +
+                ensureIdle();
+                Polar *pPolar = m_Session == g_session ? Objects2d::polar(m_FoilName, m_Name) : nullptr;
+                if(!pPolar)
+                    throw std::runtime_error("polar '" + m_Name + "' of foil '" + m_FoilName +
                                              "' no longer exists (deleted or session reset)");
-                return polar;
+                return pPolar;
             }
     };
 
