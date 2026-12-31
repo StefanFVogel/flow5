@@ -62,59 +62,59 @@
 namespace
 {
     // --- geometry [m, °] --------------------------------------------------
-    constexpr int    NACA_DIGITS      = 10;    // NACA 0010: Cm0 > 0 from sweep + washout
-    constexpr int    FOIL_POINTS      = 200;
-    constexpr int    FOIL_PANELS      = 150;
-    constexpr double FOIL_BUNCHING    = 0.7;
-    constexpr double HINGE_X          = 0.75;  // hinge at 75 % chord
-    constexpr double HINGE_Y          = 0.5;   // mid-thickness (2D only)
+    const int    NACA_DIGITS      = 10;    // NACA 0010: Cm0 > 0 from sweep + washout
+    const int    FOIL_POINTS      = 200;
+    const int    FOIL_PANELS      = 150;
+    const double FOIL_BUNCHING    = 0.7;
+    const double HINGE_X          = 0.75;  // hinge at 75 % chord
+    const double HINGE_Y          = 0.5;   // mid-thickness (2D only)
 
-    constexpr double ROOT_CHORD       = 0.30;
-    constexpr double KINK_Y           = 0.40;  // start of the elevon
-    constexpr double KINK_CHORD       = 0.24;
-    constexpr double KINK_OFFSET      = 0.18;
-    constexpr double KINK_TWIST       = -1.0;
-    constexpr double TIP_Y            = 1.00;
-    constexpr double TIP_CHORD        = 0.15;
-    constexpr double TIP_OFFSET       = 0.45;  // ~24° leading edge sweep
-    constexpr double TIP_TWIST        = -4.0;  // washout
-    constexpr int    NX_PANELS        = 12;
-    constexpr int    NY_INNER         = 7;
-    constexpr int    NY_OUTER         = 13;
+    const double ROOT_CHORD       = 0.30;
+    const double KINK_Y           = 0.40;  // start of the elevon
+    const double KINK_CHORD       = 0.24;
+    const double KINK_OFFSET      = 0.18;
+    const double KINK_TWIST       = -1.0;
+    const double TIP_Y            = 1.00;
+    const double TIP_CHORD        = 0.15;
+    const double TIP_OFFSET       = 0.45;  // ~24° leading edge sweep
+    const double TIP_TWIST        = -4.0;  // washout
+    const int    NX_PANELS        = 12;
+    const int    NY_INNER         = 7;
+    const int    NY_OUTER         = 13;
 
     // --- mass [kg, m] -----------------------------------------------------
-    constexpr double STRUCT_MASS      = 0.40;
-    constexpr double PAYLOAD_MASS     = 0.45;
-    constexpr double PAYLOAD_X        = 0.21;  // -> static margin ~9 % MAC
+    const double STRUCT_MASS      = 0.40;
+    const double PAYLOAD_MASS     = 0.45;
+    const double PAYLOAD_X        = 0.21;  // -> static margin ~9 % MAC
 
     // --- analyses -----------------------------------------------------------
-    constexpr double VELOCITY         = 15.0;  // m/s, type 1 polars
-    constexpr int    MAX_THREADS      = 16;
+    const double VELOCITY         = 15.0;  // m/s, type 1 polars
+    const int    MAX_THREADS      = 16;
     const std::vector<double> ELEVON_ANGLES = {-10.0, -5.0, 0.0, 5.0, 10.0};
     const std::vector<double> ALPHAS        = {-2.0, 0.0, 2.0, 4.0, 6.0, 8.0};
     // trimmed flight needs reflex (TE up); for delta > 0 the Cm = 0 solution has no
     // positive lift, below -6° the trimmed alpha exceeds ~13° (beyond an inviscid model)
     const std::vector<double> TRIM_ANGLES   = {-6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0};
-    constexpr double ALPHA_REF        = 4.0;   // alpha used for the flap derivatives
+    const double ALPHA_REF        = 4.0;   // alpha used for the flap derivatives
 
     // --- time response (issue #8) -------------------------------------------
-    constexpr double TIME_TRIM_ANGLE  = -3.0;  // trimmed condition of the T7 sweep used for the response
+    const double TIME_TRIM_ANGLE  = -3.0;  // trimmed condition of the T7 sweep used for the response
     // control history: B-spline control points (t [s], control value = elevon angle [°])
     const std::vector<std::array<double, 2>> ELEVON_PULSE = {{0.0, 0.0}, {0.2, 1.0}, {0.8, 1.0}, {1.0, 0.0}};
     // {deltaT [s], total time [s]} as entered in the GUI; the first one is the GUI default
     const std::vector<std::array<double, 2>> TIME_SETTINGS = {{0.001, 1.0}, {0.01, 10.0}};
-    constexpr double INITIAL_U        = 1.0;   // initial perturbation u (or v) [m/s]
-    constexpr double INITIAL_W        = 0.5;   // initial perturbation w [m/s] (or p [rad/s])
-    constexpr double INITIAL_Q        = 0.1;   // initial perturbation q (or r) [rad/s]
-    constexpr int    MODE_TIME_STEPS  = 200;   // mode animation: number of time samples
-    constexpr double MODE_TIME_STEP   = 0.05;  // mode animation: time step [s]
+    const double INITIAL_U        = 1.0;   // initial perturbation u (or v) [m/s]
+    const double INITIAL_W        = 0.5;   // initial perturbation w [m/s] (or p [rad/s])
+    const double INITIAL_Q        = 0.1;   // initial perturbation q (or r) [rad/s]
+    const int    MODE_TIME_STEPS  = 200;   // mode animation: number of time samples
+    const double MODE_TIME_STEP   = 0.05;  // mode animation: time step [s]
 
     // --- plausibility bounds ----------------------------------------------
-    constexpr double TOL_SYM          = 1.0e-6; // relative symmetry tolerance
-    constexpr double TOL_XML          = 1.0e-3; // XML writes flap angles with 3 decimals
-    constexpr double TOL_CROSS        = 1.0e-3; // max. cross-coupling ratio of the pitch/roll mixes
-    constexpr double TAU_MIN          = 0.3;    // flap effectiveness band for cf/c = 0.25
-    constexpr double TAU_MAX          = 0.8;
+    const double TOL_SYM          = 1.0e-6; // relative symmetry tolerance
+    const double TOL_XML          = 1.0e-3; // XML writes flap angles with 3 decimals
+    const double TOL_CROSS        = 1.0e-3; // max. cross-coupling ratio of the pitch/roll mixes
+    const double TAU_MIN          = 0.3;    // flap effectiveness band for cf/c = 0.25
+    const double TAU_MAX          = 0.8;
 
     int g_nFailed = 0;
 
