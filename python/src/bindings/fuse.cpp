@@ -59,11 +59,13 @@ namespace flow5py
                                { return std::isfinite(v); });
         }
 
-        bool in_range(int value, int low, int high) { return value >= low && value <= high; }
 
-        void validate_frame(std::string const &where, FrameInput const &frame, std::size_t nPoints)
+        bool inRange(int value, int low, int high) { return value >= low && value <= high; }
+
+
+        void validateFrame(std::string const &where, FrameInput const &frame, std::size_t nPoints)
         {
-            if(!finite({frame.x, frame.angle}) || !in_range(frame.x_panels, 1, MAX_FUSE_PANELS))
+            if(!finite({frame.x, frame.angle}) || !inRange(frame.x_panels, 1, MAX_FUSE_PANELS))
                 throw std::invalid_argument(where + "needs a finite x and angle and x_panels in [1, " +
                                             std::to_string(MAX_FUSE_PANELS) + "]");
             if(frame.points.size() != nPoints)
@@ -75,23 +77,25 @@ namespace flow5py
                 throw std::invalid_argument(where + "needs finite (y, z) points");
         }
 
-        void validate_frames(FuseInput const &fuse)
+
+        void validateFrames(FuseInput const &fuse)
         {
             std::string const where = "fuselage '" + fuse.name + "': ";
-            if(!in_range(int(fuse.frames.size()), 2, MAX_FRAMES))
+            if(!inRange(int(fuse.frames.size()), 2, MAX_FRAMES))
                 throw std::invalid_argument(where + "needs 2 to " + std::to_string(MAX_FRAMES) + " frames");
             std::size_t const nPoints = fuse.frames.front().points.size();
-            if(!in_range(int(nPoints), 2, MAX_FRAME_POINTS))
+            if(!inRange(int(nPoints), 2, MAX_FRAME_POINTS))
                 throw std::invalid_argument(where + "frames need 2 to " + std::to_string(MAX_FRAME_POINTS) + " points");
             for(std::size_t i = 0; i < fuse.frames.size(); ++i)
             {
-                validate_frame(where + "frame " + std::to_string(i) + " ", fuse.frames[i], nPoints);
+                validateFrame(where + "frame " + std::to_string(i) + " ", fuse.frames[i], nPoints);
                 if(i > 0 && !(fuse.frames[i].x > fuse.frames[i - 1].x))
                     throw std::invalid_argument(where + "frame x positions must increase from nose to tail");
             }
         }
 
-        void validate_fuse(FuseInput const &fuse)
+
+        void validateFuse(FuseInput const &fuse)
         {
             auto const [x, y, z] = fuse.position;
             std::string const where = "fuselage '" + fuse.name + "': ";
@@ -103,20 +107,21 @@ namespace flow5py
             if(!(fuse.bunch_amplitude >= 0.0 && fuse.bunch_amplitude <= 1.0) ||
                !(fuse.bunch_distribution >= 0.0 && fuse.bunch_distribution <= 1.0))
                 throw std::invalid_argument(where + "bunch_amplitude and bunch_distribution must be in [0, 1]");
-            if(!in_range(fuse.x_panels, 1, MAX_FUSE_PANELS) || !in_range(fuse.hoop_panels, 1, MAX_FUSE_PANELS))
+            if(!inRange(fuse.x_panels, 1, MAX_FUSE_PANELS) || !inRange(fuse.hoop_panels, 1, MAX_FUSE_PANELS))
                 throw std::invalid_argument(where + "x_panels and hoop_panels must be in [1, " +
                                             std::to_string(MAX_FUSE_PANELS) + "]");
-            validate_frames(fuse);
+            validateFrames(fuse);
             // NURBSSurface::setKnots assumes degree < number of control points in each direction
             int const nFrames = int(fuse.frames.size());
             int const nPoints = int(fuse.frames.front().points.size());
-            if(!in_range(fuse.u_degree, 1, nFrames - 1) || !in_range(fuse.v_degree, 1, nPoints - 1))
+            if(!inRange(fuse.u_degree, 1, nFrames - 1) || !inRange(fuse.v_degree, 1, nPoints - 1))
                 throw std::invalid_argument(where + "requires 1 <= u_degree < number of frames (" +
                                             std::to_string(nFrames) + ") and 1 <= v_degree < points per frame (" +
                                             std::to_string(nPoints) + ")");
         }
 
-        void fill_nurbs(NURBSSurface &nurbs, FuseInput const &input)
+
+        void fillNurbs(NURBSSurface &nurbs, FuseInput const &input)
         {
             nurbs.clearFrames();
             nurbs.setuDegree(input.u_degree);
@@ -139,12 +144,13 @@ namespace flow5py
         }
     } // namespace
 
-    void add_fuse(PlaneXfl *pPlane, FuseInput const &input)
+
+    void addFuse(PlaneXfl *pPlane, FuseInput const &input)
     {
-        validate_fuse(input);
+        validateFuse(input);
         std::vector<PointMass> pointMasses;
         for(PointMassInput const &pm : input.point_masses)
-            pointMasses.push_back(point_mass(pm));
+            pointMasses.push_back(pointMass(pm));
 
         auto pFuse = std::make_unique<FuseNurbs>();
         pFuse->setName(input.name);
@@ -156,7 +162,7 @@ namespace flow5py
         pFuse->setPosition({x, y, z});
         pFuse->setNxNurbsPanels(input.x_panels);
         pFuse->setNhNurbsPanels(input.hoop_panels);
-        fill_nurbs(pFuse->nurbs(), input);
+        fillNurbs(pFuse->nurbs(), input);
         std::vector<int> xPanels;
         for(FrameInput const &f : input.frames)
             xPanels.push_back(f.x_panels);
@@ -170,7 +176,8 @@ namespace flow5py
         pPlane->addFuse(pFuse.release());
     }
 
-    std::optional<FuseInput> fuse_input(PlaneXfl const *pPlane)
+
+    std::optional<FuseInput> fuseInput(PlaneXfl const *pPlane)
     {
         if(!pPlane->hasFuse())
             return std::nullopt;
@@ -204,11 +211,12 @@ namespace flow5py
             fuse.frames.push_back(f);
         }
         for(PointMass const &pm : pFuse->inertia().pointMasses())
-            fuse.point_masses.push_back(point_mass_input(pm));
+            fuse.point_masses.push_back(pointMassInput(pm));
         return fuse;
     }
 
-    void bind_fuse_inputs(nb::module_ &m)
+
+    void bindFuseInputs(nb::module_ &m)
     {
         nb::class_<FrameInput>(m, "FrameInput", "Plain fuselage frame record for build_plane (use flow5.Frame).")
                 .def(nb::init<>())

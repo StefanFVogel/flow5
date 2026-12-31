@@ -73,7 +73,7 @@ namespace flow5py
             std::vector<PointMassInput> point_masses;
     };
 
-    inline PointMass point_mass(PointMassInput const &input)
+    inline PointMass pointMass(PointMassInput const &input)
     {
         auto const [x, y, z] = input.position;
         bool const finite = std::isfinite(input.mass) && std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
@@ -82,17 +82,17 @@ namespace flow5py
         return PointMass(input.mass, {x, y, z}, input.tag);
     }
 
-    inline PointMassInput point_mass_input(PointMass const &pm)
+    inline PointMassInput pointMassInput(PointMass const &pm)
     {
         return {pm.mass(), {pm.position().x, pm.position().y, pm.position().z}, pm.tag()};
     }
 
     /** Checks the record and adds it to the plane as a NURBS fuselage, as the XML reader does. */
-    void add_fuse(PlaneXfl *pPlane, FuseInput const &input);
+    void addFuse(PlaneXfl *pPlane, FuseInput const &input);
 
-    /** The plane's fuselage as a record (inverse of add_fuse); throws if it is not a single NURBS fuselage. */
-    std::optional<FuseInput> fuse_input(PlaneXfl const *pPlane);
+    /** The plane's fuselage as a record (inverse of addFuse); throws if it is not a single NURBS fuselage. */
+    std::optional<FuseInput> fuseInput(PlaneXfl const *pPlane);
 
     /** Registers FrameInput and FuseInput; call after PointMassInput is registered. */
-    void bind_fuse_inputs(nb::module_ &m);
+    void bindFuseInputs(nb::module_ &m);
 } // namespace flow5py

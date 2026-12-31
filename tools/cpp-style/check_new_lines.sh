@@ -6,17 +6,23 @@
 # Never touches unchanged upstream lines and never writes files.
 #
 # Usage (from repo root):
-#   tools/cpp-style/check_new_lines.sh [base]     # default base: HEAD
+#   tools/cpp-style/check_new_lines.sh [base] [path ...]   # default base: HEAD
+# Optional paths (git pathspecs, e.g. C++ files) restrict the check.
 # Exit code: 0 = new lines match .clang-format, 1 = suggestions printed.
 set -euo pipefail
 
 BASE=${1:-HEAD}
+shift || true
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 
 PATCH_FILE=build-headless/cpp-style-new-lines.patch
 mkdir -p build-headless
-git diff -U0 --no-color "$BASE" -- '*.h' '*.cpp' > "$PATCH_FILE"
+if [ "$#" -gt 0 ]; then
+    git diff -U0 --no-color "$BASE" -- "$@" > "$PATCH_FILE"
+else
+    git diff -U0 --no-color "$BASE" -- '*.h' '*.cpp' > "$PATCH_FILE"
+fi
 if [ ! -s "$PATCH_FILE" ]; then
     echo "Keine geänderten C++-Zeilen gegenüber $BASE."
     exit 0
